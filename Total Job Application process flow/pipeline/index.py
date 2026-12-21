@@ -206,6 +206,9 @@ _ARCHETYPE_HINTS: list[tuple[str, str]] = [
 ]
 
 
+_GENERIC_SWE = re.compile(r"\bsoftware (engineer\w*|develop\w*)\b|\bswe\b")
+
+
 def classify_archetype(title: str, jd_text: str | None) -> str:
     """Which archetype resume fits a role best. Deterministic: hint hits in the title count 3x, in the JD 1x
     (first 6000 characters). Ties go to the order of ARCHETYPES' specificity (quant, ml, data, systems, backend);
@@ -217,5 +220,16 @@ def classify_archetype(title: str, jd_text: str | None) -> str:
         rx = re.compile(pat)
         scores[name] = 3 * len(rx.findall(t)) + len(rx.findall(jd))
     order = [n for n, _ in _ARCHETYPE_HINTS]
+    if _GENERIC_SWE.search(t) and not any(re.search(pat, t) for _, pat in _ARCHETYPE_HINTS):
+        # A plain "Software Engineer Intern" title: company boilerplate ("AI-powered", "data-driven") must not
+        # turn it into the ml or data resume (Gusto, T-Mobile 2026-12-01). The JD can still pick a domain that
+        # changes the work itself, when it says so clearly: embedded/aerospace (systems) or a trading firm (quant).
+        strong = [n for n in ("systems", "quant") if scores[n] >= 3 and scores[n] > scores["backend"]]
+        return max(strong, key=lambda n: scores[n]) if strong else "backend"
+    title_hits = {n: len(re.findall(pat, t)) for n, pat in _ARCHETYPE_HINTS}
+    if max(title_hits.values()) > 0:
+        # The title names the role; the JD (often company copy) only breaks ties between title specialties.
+        top = max(title_hits.values())
+        order = [n for n in order if title_hits[n] == top]
     best = max(order, key=lambda n: (scores[n], -order.index(n)))
     return best if scores[best] > 0 else "backend"

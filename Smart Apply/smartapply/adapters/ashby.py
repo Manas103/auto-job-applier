@@ -57,6 +57,14 @@ class AshbyAdapter(Adapter):
         opt = "yes" if str(wanted).strip().lower().startswith("y") else "no"
         btn = c.locator(f"button[data-option={opt}]")
         if btn.count() == 0:
+            # texting consent as a radio pair under the Phone field (Rivian, 2026-12-02: with no buttons the rescue
+            # agent was called and pressed Yes on the sanctioned-countries question instead)
+            radio = c.locator(f"input[type=radio][name=communicationConsent][value={'given' if opt == 'yes' else 'notGiven'}]")
+            if radio.count():
+                if not radio.first.is_checked():
+                    self.act.set_checked(radio.first, True)
+                    self.page.wait_for_timeout(150)
+                return ("Yes" if opt == "yes" else "No") if radio.first.is_checked() else ""
             raise LookupError("no yes/no buttons in this field")
         if btn.first.get_attribute("aria-pressed") == "true":
             if not resave:
@@ -186,11 +194,15 @@ class AshbyAdapter(Adapter):
                 if q.type == "file" and q.id != "_systemfield_resume":
                     self.record("application", q, q.id, None, None, "skipped" if not q.required else "left_for_human",
                                 "attach this file yourself")
-                elif a is not None and a.source == "skip":
-                    self.record("application", q, q.id, None, None, "skipped", "optional, nothing to say")
                 else:
-                    self.record("application", q, q.id, None, None, "left_for_human" if q.required else "skipped",
-                                (a.needs_human if a else "no answer"))
+                    c = self._container(q)
+                    stale = (" (cleared what an earlier fill typed)"
+                             if c is not None and self.clear_stale_text(q, self._text_input(c)) else "")
+                    if a is not None and a.source == "skip":
+                        self.record("application", q, q.id, None, None, "skipped", "optional, nothing to say" + stale)
+                    else:
+                        self.record("application", q, q.id, None, None, "left_for_human" if q.required else "skipped",
+                                    (a.needs_human if a else "no answer") + stale)
                 continue
             self._fill_one(q, a)
         self._sweep(questions)
@@ -433,4 +445,8 @@ def server_matches(q: Question, intended, stored) -> bool:
         return {_key(x) for x in stored} == {_key(x) for x in want}
     if kind == "Phone" or re.fullmatch(r"\s*phone( number)?\s*", q.label, re.I):
         return re.sub(r"\D", "", str(stored)).endswith(re.sub(r"\D", "", str(intended))[-10:])
+    try:   # a Number field stores 3.70 as 3.7 (Sierra GPA, 2026-10-29)
+        return float(str(stored).strip()) == float(str(intended).strip())
+    except ValueError:
+        pass
     return _key(stored) == _key(intended)

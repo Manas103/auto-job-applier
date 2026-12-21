@@ -19,6 +19,8 @@ from __future__ import annotations
 import html
 import json
 import re
+import threading
+import time
 from typing import Any
 
 from ..log import get_logger
@@ -56,8 +58,31 @@ class PostingGone(Exception):
 
 # ---------------------------------------------------------------- HTTP (plain first, headless Chromium on 403)
 
+_sleep = time.sleep                 # monkeypatch target for tests
+_pace_lock = threading.Lock()
+_last_call = [0.0]
+MIN_GAP_S = 2.0
+RETRY_WAITS_S = (20, 60)
+
+
 def _http_get_json(url: str, **kw) -> Any:   # monkeypatch target for tests
-    return json.loads(http_get(url, headers={"Accept": "application/json", "Accept-Language": "en-US"}, **kw).decode("utf-8", "replace"))
+    """Workday rate-limits per client IP across every tenant (the pipeline's watchlist polls from the same IP): calls
+    are spaced MIN_GAP_S apart and a 429 is retried after each of RETRY_WAITS_S (2026-12-02 dry run: Proofpoint and
+    Applied Materials prefetches failed on a single 429)."""
+    for wait in (*RETRY_WAITS_S, None):
+        with _pace_lock:
+            gap = MIN_GAP_S - (time.time() - _last_call[0])
+            if gap > 0:
+                _sleep(gap)
+            _last_call[0] = time.time()
+        try:
+            return json.loads(http_get(url, headers={"Accept": "application/json", "Accept-Language": "en-US"},
+                                       **kw).decode("utf-8", "replace"))
+        except HttpError as e:
+            if e.status != 429 or wait is None:
+                raise
+            log.info("Workday 429 on %s; retrying in %ss", url[:90], wait)
+            _sleep(wait)
 
 
 def _browser_get_json(base: str, paths: list[str], timeout_s: float = 30.0) -> dict[str, Any]:
@@ -83,7 +108,10 @@ def _browser_get_json(base: str, paths: list[str], timeout_s: float = 30.0) -> d
                             out[p] = json.loads(res["text"])
                         except ValueError:
                             out[p] = None
-                    elif int(res.get("status", 0)) == 404:
+                    elif int(res.get("status", 0)) == 404 or (int(res.get("status", 0)) == 403 and
+                                                                re.search(r'"S22"|permission denied', res.get("text") or "")):
+                        # a closed posting answers 403 "S22 permission denied" while its page says "The page you
+                        # are looking for doesn't exist" (T-Mobile, Caterpillar, Applied Materials, 2026-11-10)
                         out[p] = {"__status__": 404}
             finally:
                 browser.close()
@@ -258,7 +286,9 @@ def flow_params(raw: dict[str, Any]) -> dict[str, Any]:
 
 @register("workday")
 def prefetch(app: Application) -> list[Question]:
-    raw = fetch_raw(app)
+    from ..workday_busy import busy
+    with busy(10 * 60):      # the pipeline watcher waits while we talk to Workday (shared rate limit)
+        raw = fetch_raw(app)
     params = flow_params(raw)
     if not params["can_apply"]:
         raise PostingGone("posting no longer accepts applications (canApply=false)")

@@ -1,0 +1,37 @@
+{
+ "app_id": 240,
+ "company": "Thermo Fisher Scientific",
+ "why": "2026-12-16: 'Some Secondary' is not a diploma",
+ "question": {
+  "id": "primaryQuestionnaire--c8e72211eb361001a287fe12a17d0002",
+  "label": "What is your current highest level of completed education?",
+  "type": "select",
+  "required": true,
+  "options": [
+   "Some Secondary / High School",
+   "Secondary / High School / General Equivalency Diploma",
+   "Some College",
+   "Trade, Technical School or Apprenticeship",
+   "Associate Degree",
+   "Executive / Management Development Program",
+   "Bachelor / Undergraduate Degree",
+   "Master / Graduate Degree",
+   "Master of Business Administration",
+   "Juris Doctorate",
+   "Doctorate / PhD",
+   "Doctor of Medicine",
+   "Post-doctorate",
+   "Other",
+   "Not applicable"
+  ],
+  "section": "questions"
+ },
+ "job": {
+  "title": "Senior Operations Data Analytics Intern",
+  "company": "Thermo Fisher Scientific",
+  "locations": "[\"United States\"]",
+  "jd_text": "Work Schedule\nStandard (Mon-Fri)\n\nEnvironmental Conditions\nOffice\n\nJob Description\n\nWhy Join Us?\n\nAt Thermo Fisher Scientific, our internship program is designed to be a strategic pipeline for future leadership talent. Interns who demonstrate exceptional performance, leadership potential, and alignment with our values will be considered for full-time opportunities during their internship with us to begin post-graduation. These opportunities include potential placement into one of our Leadership Development Programs (LDPs) or other early career roles across the organization.\n\nAs a global company with opportunities spanning multiple businesses, functions, and locations, applicants are required to be geographically flexible and mobile for both their internship assignment and potential future employment opportunities. Potential placement into internship, LDP, or full-time roles is based on business needs and organizational priorities at the time of selection. Onsite and in-office work is an essential function of this role and a requirement of the position.\n\nStrategic Business Impact\n\nOur internships are 10-week positions and students have the option to join us on either May 24, 2027 or June 14, 2027. All projects will have significant strategic and/or operating importance to the business to which they are assigned.\n\nFor this role, Summer projects may include the following responsibilities:\n\nCollaborate with global and site leaders to establish metrics and methods of Power BI interactive visualizations that present relevant and concrete data to improve operational efficiency\n\nWork across regions and functional teams to provide analytics support for recurring business operating mechanisms, as well as ad-hoc, time critical requests to advance key initiatives.\n\nDiagnose and support dashboard reporting solutions, including investigation of data issues, data validation, scalability, balancing and row level security implementation\n\nAct as a Microsoft Power BI, visualization, and dash-boarding authority\n\nDefine, document, and promote standard processes for dashboards and self-service reporting tools.\n\nDevelop scalable and standardized metrics & dashboards across the business unit while balancing individual needs and requests from multiple sites\n\nPoint of contact for technical issues, regular updates, and partner concerns with suppliers of digital software solutions\n\nCompetencies:\n\nAdept in developing, publishing and scheduling Power BI reports as per the business requirements with a lens for translating data into informative visuals and reports enabling data-driven decision\n\nWorking understanding of fundamental design principles and data analytic strategies\n\nExperienced within a business intelligence or analyst role passionate about gathering, reporting, and interpreting metrics for operational functions\n\nExperienced with End User Training on Power BI\n\nExperienced using statistical methods and theories for data science and predictive analytics preferred.\n\nKnowledge, Skills, Abilities\n\nMeticulous and systematic problem solving approach\n\nAbility to translate requirements into dashboard format\n\nGood interpersonal skills, excellent data visualization skills\n\nAble to assess, assume and complete tasks independently\n\nProject-level vision vital to look beyond task assignments to overall business objectives\n\nEngage with a diverse team with varied abilities, backgrounds and regions\n\nTried ability to implement multiple, simultaneous projects and priorities\n\nKnowledge of database architecture and design\n\nAbility to define problems, collect data, establish facts, draw conclusions\n\nCompensation & Relocation\n\nOur Undergraduate internships offer an hourly rate between $18.50 - $28.75 dependent upon the role type and location you are supporting (aligned to respective cost-of-living guidelines). If eligible, a relocation stipend is offered in the amount of $5,000 . Students must be located 50+ miles away from the physical location of the internship to be eligible for the relocation stipend. Please note that interns are required to have a reliable mode of transportation to and from their assigned work location for the duration of their internship.\n\nWhat We Look For\n\nAcademic Background & Work Experience:\n\nUndergraduate student completing a Bachelor’s degree in Management Information Systems (MIS), Data Analytics, or related field. between December 2027 – June 2028 .\n\nPrevious related internships and / or work experience totaling 1+ years experience required.\n\nLeadership Profile:\n\nProven leadership experience through student organizations, athletics, Greek life, community service, volunteer organizations, campus programs, military service, or other leadership roles.\n\nA track record of influencing others, leading initiatives, driving results, and creating positive impact within teams and organizations.\n\nDemonstrated ability to navigate ambiguity, adapt to changing priorities, and solve complex problems.\n\nEvidence of grit, resilience, and perseverance when facing challenges, setbacks, or competing priorities.\n\nStrong learning agility, intellectual curiosity, and an innovative mindset.\n\nExcellent interpersonal communication skills and emotional intelligence, with the ability to build relationships across diverse teams.\n\nGeographic mobility and flexibility required to pursue internship and future career opportunities in locations aligned with business needs.\n\nOnsite and in-office work is an essential function of this role and is required throughout the program and in future placements to support collaboration across businesses, functions, and locations.\n\nIf this sounds like you, we'd love to hear from you!\n\nTo qualify, applicants must be legally authorized to work in the United States and should not require sponsorship (current or future) for employment visa status. Thermo Fisher does not offer employment in this position to holders of F-1, J-1, H-1, OPT, and CPT Visas for the purpose of obtaining practical experience.",
+  "date_posted": "2026-09-08"
+ },
+ "expect": "Secondary / High School / General Equivalency Diploma"
+}

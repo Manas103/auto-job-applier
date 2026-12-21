@@ -120,7 +120,7 @@ def test_deterministic_answers_on_workday_questions(cfg, conn, tmp_path):
     assert packet.answers[kid.id].value == "State University"
 
 
-def test_attestations_unset_are_left_to_the_user(cfg, conn, tmp_path):
+def test_attestations_unset_are_left_to_alex(cfg, conn, tmp_path):
     qs = wd.normalize(_raw("stryker"))
     app = Application(id=1, job_id=1, company="Stryker", title="t", url="https://stryker.wd1.myworkdayjobs.com/x/job/a/b_R1", ats="workday",
                       ats_id=None, ats_params={}, role_folder=tmp_path, slug="x", workdir=tmp_path, state=AppState.PREFETCHED)
@@ -229,7 +229,7 @@ def wd_app(cfg, conn, pipeline, tmp_project, fixture_server):
     return app, profile, questions, packet
 
 
-def _run_fixture(cfg, conn, chrome, fixture_server, app, profile, questions, packet, *, ats="_fixture"):
+def _run_fixture(cfg, conn, chrome, fixture_server, app, profile, questions, packet, *, ats="_fixture", stop_before=None):
     from playwright.sync_api import sync_playwright
     from smartapply.adapters.workday import WorkdayAdapter
     from smartapply.browser.actions import Actions
@@ -244,7 +244,7 @@ def _run_fixture(cfg, conn, chrome, fixture_server, app, profile, questions, pac
         guard.arm()
         adapter = WorkdayAdapter(cfg, conn, app, profile, page, Actions(page, ats=ats, guard=guard, upload_dir=app.workdir))
         adapter.act.review_reached = adapter.review_reached
-        report = adapter.fill(questions, packet)
+        report = adapter.fill(questions, packet, stop_before=stop_before)
         log = page.locator("#log").inner_text()
         if report.status == "ready_for_review":
             # on Review the footer button reads Submit: the tool layer must refuse it, finalize never fires
@@ -267,13 +267,15 @@ def test_adapter_fills_fixture_to_review(cfg, conn, chrome, fixture_server, wd_a
     assert vault.get_password("workday", "acme"), "the created account's password is in the vault"
     assert by["legalName--firstName"].observed == "Alex" and by["countryRegion"].observed == "Illinois"
     assert by["source"].observed == "LinkedIn" and by["candidateIsPreviousWorker"].observed == "No"
-    assert by["countryPhoneCode"].status == "filled" and by["phoneNumber"].observed == "5550100142"
+    assert by["countryPhoneCode"].status == "filled" and by["phoneNumber"].observed == "4075550142"
     assert by["resume"].status == "filled"
     assert by["work_experience_1.startDate"].observed == "02/2026" and by["work_experience_1.endDate"].observed == "06/2026"
     assert by["work_experience_2.currentlyWorkHere"].intended is True and "work_experience_2.endDate" not in by
     assert by["education.schoolName"].observed == "State University" and by["education.degree"].observed == "Bachelor's Degree"
     assert by["education.fieldOfStudy"].observed == "Computer and Information Sciences" and "prompt-search:Computer Science" in log
-    assert by["website_1.url"].observed.startswith("https://www.linkedin.com") and by["website_2.url"].observed.startswith("https://github.com")
+    # LinkedIn has its own Social Network URLs box in the fixture, so Websites leaves it out (Baird duplicate refusal)
+    assert by["website_1.url"].observed.startswith("https://github.com")
+    assert not any(f.name.startswith("website_") and "linkedin" in str(f.observed) for f in report.fields)
     assert by["primaryQuestionnaire--q1"].observed == "Yes" and by["primaryQuestionnaire--q2"].observed == "No"
     assert by["primaryQuestionnaire--q3"].observed == "3.70" and by["primaryQuestionnaire--q4"].observed == "05/01/2028"
     assert by["primaryQuestionnaire--q5"].observed == "Summer / Internship"
@@ -286,6 +288,23 @@ def test_adapter_fills_fixture_to_review(cfg, conn, chrome, fixture_server, wd_a
 
 
 @pytest.mark.usefixtures("pipeline")
+def test_split_hands_over_at_the_first_question_page(cfg, conn, chrome, fixture_server, wd_app):
+    """Speed test setup B (2026-12-15): Smart Apply signs in and fills My Information and My Experience, then stops
+    on arriving at the questions, so Claude in Chrome does the rest in the same tab."""
+    from smartapply.cic_help import WORKDAY_HANDOFF
+    vault.use_memory()
+    app, profile, questions, packet = wd_app
+    report, log = _run_fixture(cfg, conn, chrome, fixture_server, app, profile, questions, packet,
+                               stop_before=WORKDAY_HANDOFF)
+    assert report.status == "handoff" and report.reason == "questions_primary", report.notes
+    pages = {f.page for f in report.fields}
+    assert {"my_information", "my_experience"} <= pages and not any(f.name.startswith("primaryQuestionnaire") for f in report.fields)
+    by = {f.name: f for f in report.fields}
+    assert by["legalName--firstName"].observed == "Alex" and by["resume"].status == "filled"
+    assert fixture_server.hits("/finalize") == 0
+
+
+@pytest.mark.usefixtures("pipeline")
 def test_adapter_signs_in_with_vault_password_and_reuses_default_rows(cfg, conn, chrome, fixture_server, wd_app):
     """Second visit: the vault password signs in (the fixture remembers accounts per page load, so this run creates
     then signs in within one flow), and an undeletable default Education row is reused instead of duplicated."""
@@ -295,3 +314,135 @@ def test_adapter_signs_in_with_vault_password_and_reuses_default_rows(cfg, conn,
     assert report.status == "ready_for_review"
     edu = [f for f in report.fields if f.name.startswith("education.")]
     assert len([f for f in edu if f.name == "education.schoolName"]) == 1
+
+
+@pytest.mark.usefixtures("pipeline")
+def test_create_then_sign_in_form_and_unvisited_required_ids(cfg, conn, chrome, fixture_server, wd_app):
+    """2026-11 regressions on the whole flow. (1) A tenant that answers Create Account with its Sign In form (12 apps
+    stopped at "login: still on the sign-in page") is signed in with the password the create just saved. (2) A
+    required id on a page this run never visited (a resumed draft starts later) is no gap once Review is reached
+    (10 apps reached Review and were reported with an empty "left for you:")."""
+    vault.use_memory()
+    vault.delete_password("workday", "acme")
+    app, profile, questions, packet = wd_app
+    app.ats_params["apply_url"] = fixture_server.url("workday.html#create_then_signin")
+    packet.unanswered_required = list(packet.unanswered_required) + ["secondaryQuestionnaire--never-visited"]
+    report, log = _run_fixture(cfg, conn, chrome, fixture_server, app, profile, questions, packet)
+    assert "created-then-signin" in log
+    assert report.status == "ready_for_review", (report.notes, [(f.name, f.status, f.note) for f in report.fields if f.status != "filled"])
+    assert "secondaryQuestionnaire--never-visited" not in packet.unanswered_required
+
+
+# ---------------------------------------------------------------- single widgets (tests/fixtures/pages/workday_widgets.html)
+
+from contextlib import contextmanager
+
+
+@contextmanager
+def _widget(chrome, fixture_server, cfg, conn, tmp_path, section: str, profile: Profile | None = None):
+    from types import SimpleNamespace
+    from playwright.sync_api import sync_playwright
+    from smartapply.adapters.workday import WorkdayAdapter
+    from smartapply.browser.actions import Actions
+    from smartapply.browser.guard import Guard
+    app = SimpleNamespace(id=1, tenant="acme", ats_params={}, application_id=None, workdir=tmp_path, url="", title="t", ats_id="")
+    with sync_playwright() as pw:
+        browser = chrome.attach(pw)
+        page, _tid = chrome.open_background_tab(browser, fixture_server.url(f"workday_widgets.html#{section}"))
+        page.wait_for_load_state("domcontentloaded")
+        guard = Guard(page, "_fixture", ttl_ms=60000)
+        guard.arm()
+        try:
+            yield WorkdayAdapter(cfg, conn, app, profile or Profile(), page, Actions(page, ats="_fixture", guard=guard, upload_dir=tmp_path)), page
+        finally:
+            guard.disarm()
+            page.close()
+            browser.close()
+
+
+def test_race_checkbox_group_takes_plain_asian(cfg, conn, chrome, fixture_server, tmp_path):
+    """Race as a checkbox group (4 apps: "unexpected control checkbox"): South Asian falls back to plain Asian, never
+    East Asian, ticked by its label."""
+    profile = Profile()
+    profile.eeo.ethnicity = "South Asian"
+    with _widget(chrome, fixture_server, cfg, conn, tmp_path, "race", profile) as (ad, page):
+        ad.page_voluntary_disclosures()
+        rec = next(f for f in ad.report.fields if f.name == "ethnicityMulti")
+        assert rec.status == "filled" and rec.observed == "Asian", rec
+        assert page.evaluate("() => [...document.querySelectorAll('#sec-race input:checked')].map(e => e.id)") == ["r3"]
+
+
+def test_cc305_group_rendered_late_is_ticked_by_label(cfg, conn, chrome, fixture_server, tmp_path):
+    """CC-305 (9 apps): a box set on the input showed as checked but Workday kept no answer; the group can also
+    render after the name and date. The label is clicked, and a second pass finds the late group."""
+    profile = Profile()
+    profile.eeo.disability = "No"
+    with _widget(chrome, fixture_server, cfg, conn, tmp_path, "cc305", profile) as (ad, page):
+        ad.page_self_identify()
+        rec = [f for f in ad.report.fields if f.name == "disabilityStatus"]
+        assert len(rec) == 1 and rec[0].status == "filled" and rec[0].observed.startswith("No, I do not have"), rec
+        assert page.evaluate("() => window.reg") == {"d2": True}
+        assert page.evaluate("() => document.getElementById('d2').checked")
+
+
+def test_prompt_ignores_other_widgets_and_filtered_rows(cfg, conn, chrome, fixture_server, tmp_path):
+    """The school search read a skill pill elsewhere on the page as an option, and the "Search Results" header shifted
+    the click index onto the row above (2026-11)."""
+    with _widget(chrome, fixture_server, cfg, conn, tmp_path, "prompt") as (ad, page):
+        got = ad._prompt(ad._wrapper("school"), "State University")
+        assert got == "State University"
+        assert page.locator("#school_sel").inner_text().strip() == "State University"
+
+
+def test_dropdown_pick_that_did_not_stick_is_retried(cfg, conn, chrome, fixture_server, tmp_path):
+    with _widget(chrome, fixture_server, cfg, conn, tmp_path, "dropdown") as (ad, page):
+        assert ad._dropdown(ad._wrapper("flaky"), "Yes") == "Yes"
+        assert "lost:Yes" in page.locator("#log").inner_text() and page.locator("#flaky").inner_text() == "Yes"
+
+
+def test_signed_out_blank_apply_page_and_closed_posting(cfg, conn, chrome, fixture_server, tmp_path):
+    """A blank signed-out /applyManually page (only the header's Sign In button) was an "unknown page"; it is the
+    account step now. A closed posting is reported as posting_closed."""
+    with _widget(chrome, fixture_server, cfg, conn, tmp_path, "signedout") as (ad, page):
+        assert ad.detect_page() == "account"
+        ad._open_auth_dialog()
+        assert "signin-dialog" in page.locator("#log").inner_text() and ad._visible("[data-automation-id=signInContent]")
+    with _widget(chrome, fixture_server, cfg, conn, tmp_path, "closed") as (ad, page):
+        assert ad.detect_page() == "closed"
+        rep = ad.fill([], AnswerPacket(answers={}, unanswered_required=[]))
+        assert rep.status == "needs_human" and rep.reason == "posting_closed" and "no longer accepting" in " ".join(rep.notes)
+        assert "signin-dialog" not in page.locator("#log").inner_text()
+
+
+@pytest.mark.parametrize("has_line2, line1", [(True, "123 Main Street"), (False, "123 Main Street Apt 1")])
+def test_apartment_goes_on_line_1_when_the_form_has_no_line_2(tmp_path, has_line2, line1):
+    from smartapply.adapters.workday import WorkdayAdapter
+    prof = Profile()
+    prof.address.street, prof.address.street2 = "123 Main Street", "Apt 1"
+    ad = object.__new__(WorkdayAdapter)
+    ad.profile, ad.app = prof, type("A", (), {"workdir": tmp_path})()
+    fields = [{"id": "address--addressLine1", "label": "Address Line 1", "value": ""}]
+    if has_line2:
+        fields.append({"id": "address--addressLine2", "label": "Address Line 2", "value": ""})
+    got = {}
+    ad.fields = lambda: fields
+    ad._fill_rule = lambda page, fid, f, value: got.__setitem__(fid, value)
+    ad.record = lambda *a, **k: None
+    ad.page_my_information()
+    assert got["address--addressLine1"] == line1
+    assert got.get("address--addressLine2", "Apt 1") == "Apt 1"
+
+
+def test_workday_get_retries_a_429(monkeypatch):
+    from smartapply.util import HttpError
+    calls, waits = [], []
+    monkeypatch.setattr(wd, "_sleep", waits.append)
+
+    def fake_get(url, **kw):
+        calls.append(url)
+        if len(calls) < 3:
+            raise HttpError(url, 429, "HTTP 429")
+        return b'{"ok": true}'
+    monkeypatch.setattr(wd, "http_get", fake_get)
+    assert wd._http_get_json("https://x.wd5.myworkdayjobs.com/wday/cxs/x/y/job/1") == {"ok": True}
+    assert len(calls) == 3 and 20 in waits and 60 in waits

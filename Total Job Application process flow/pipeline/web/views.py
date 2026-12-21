@@ -11,7 +11,9 @@ from ..models import Job, JobState, StageRun, WatchlistEntry
 from ..paths import file_url
 
 NAV = [("/pending", "Pending"), ("/backlog", "Backlog"), ("/running", "Running"), ("/done", "Done"),
-       ("/screened", "Screened"), ("/add", "Add job"), ("/watchlist", "Watchlist"), ("/costs", "Usage")]
+       ("/screened", "Screened"), ("/add", "Add job"), ("/watchlist", "Watchlist"), ("/costs", "Usage"),
+       # Smart Apply's home page (questions, to-dos with due dates, monthly stats; 2026-12-15)
+       ("http://127.0.0.1:8770/", "Smart Apply home")]
 
 RED_FLAGS = {"jd_citizenship_required"}
 AMBER_FLAGS = {"jd_mentions_citizenship_or_clearance", "itar_us_person", "grad_window_unparsed", "term_unknown", "non_us_location", "toast_failed"}

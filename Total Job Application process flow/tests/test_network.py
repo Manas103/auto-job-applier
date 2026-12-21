@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import json
 
-from pathlib import Path
-
 import pytest
 
 from pipeline.config import load_config
@@ -21,8 +19,7 @@ pytestmark = pytest.mark.network
 
 @pytest.fixture(scope="module")
 def live():
-    root = Path(__file__).resolve().parents[1]
-    cfg = load_config() if (root / "config.json").exists() else load_config(root / "config.example.json", project_root=root)
+    cfg = load_config()
     srcs = {s["name"]: s for s in cfg.collector.sources}
     simplify = parse_simplify_listings(http_get(srcs["simplify"]["url"]), "simplify")
     speedy = parse_speedyapply_readme(http_get(srcs["speedyapply"]["url"]), "speedyapply")

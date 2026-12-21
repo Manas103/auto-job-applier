@@ -217,3 +217,96 @@ def pick_link(mail: RawMail, *patterns: str | re.Pattern) -> str | None:
             if rx.search(u):
                 return u
     return None
+
+
+# ---------------------------------------------------------------- earlier applications (2026-11-10)
+
+_CONFIRM_CACHE: dict[str, list[str]] = {}
+
+
+def application_confirmations(cfg: Config, company: str, *, since: str = "2024/06/01") -> list[str]:
+    """Subjects (with dates) of application confirmations from `company` in All Mail: Alex's rule (2026-11-10) is
+    that Gmail shows every application he has sent; no confirmation means he has not applied there. Read-only
+    (SEARCH plus BODY.PEEK headers). Cached per company for the life of the process."""
+    import imaplib
+    from email.header import decode_header, make_header
+    key = (company or "").strip().lower()
+    if not key:
+        return []
+    if key in _CONFIRM_CACHE:
+        return _CONFIRM_CACHE[key]
+    user, password = credentials(cfg)
+    q = (f'"{company}" after:{since} ("thank you for applying" OR "received your application" OR "application received" '
+         f'OR "application submitted" OR "thanks for applying" OR "online submission" OR "submission received" OR "your application to" OR "applying to") '
+         f'-subject:"security code" -subject:"verification code"')
+    out: list[str] = []
+    m = imaplib.IMAP4_SSL("imap.gmail.com", timeout=20)
+    try:
+        m.login(user, password)
+        m.select('"[Gmail]/All Mail"', readonly=True)
+        typ, data = m.uid("SEARCH", "X-GM-RAW", '"' + q.replace('"', '\\"') + '"')
+        uids = data[0].split()[-8:] if typ == "OK" and data and data[0] else []
+        for u in uids:
+            t, d = m.uid("FETCH", u, "(BODY.PEEK[HEADER.FIELDS (SUBJECT DATE)])")
+            if t != "OK" or not d or not isinstance(d[0], tuple):
+                continue
+            msg = email.message_from_bytes(d[0][1])
+            subj = str(make_header(decode_header(msg.get("Subject", ""))))
+            if not re.search(r"appl|received|thank|submission", subj, re.I) or not re.search(re.escape(company.split()[0]), subj + " " + q, re.I):
+                continue
+            out.append(f"{str(msg.get('Date', ''))[:16]}: {subj[:120]}")
+    finally:
+        try:
+            m.logout()
+        except Exception:  # noqa: BLE001
+            pass
+    _CONFIRM_CACHE[key] = out
+    return out
+
+
+# ---------------------------------------------------------------- post-submit codes (apply-on-release, 2026-12-02)
+
+CODE_MAIL = re.compile(r"\b(security|verification|confirmation|one[- ]time|access)\s+code\b|\bpasscode\b|"
+                       r"\bverify your (email|application)\b|\bcode to (verify|complete|submit)", re.I)
+_CODE_WORD = re.compile(r"\b(?:code|passcode|pin)\b", re.I)
+
+
+def _looks_like_code(tok: str) -> bool:
+    if tok.isdigit():
+        return 4 <= len(tok) <= 8
+    has_digit, has_alpha = any(c.isdigit() for c in tok), any(c.isalpha() for c in tok)
+    if has_digit and has_alpha:
+        return 4 <= len(tok) <= 10
+    # all letters: only a code when it is not a word (all caps, or mixed case inside like "XkPqLmTr")
+    return len(tok) in (6, 8) and (tok.isupper() or (not tok.islower() and not tok.istitle()))
+
+
+def extract_code(text: str) -> str | None:
+    """The one-time code in a verification mail: the first code-shaped token within 160 characters after "code",
+    "passcode" or "PIN" (Greenhouse security codes are 8 letters and digits), else a lone 4-8 digit number. Only
+    read here, never typed."""
+    text = text or ""
+    for m in _CODE_WORD.finditer(text):
+        for tok in re.findall(r"\b[A-Za-z0-9]{4,10}\b", text[m.end(): m.end() + 160]):
+            if _looks_like_code(tok):
+                return tok
+    nums = re.findall(r"(?<![\d-])\d{4,8}(?![\d-])", text)
+    return nums[0] if len(set(nums)) == 1 else None
+
+
+def find_code(cfg: Config, company: str, *, since: datetime, timeout_s: float = 180, poll_s: float = 10,
+              fetch: Callable[..., list[RawMail]] | None = None) -> tuple[str, RawMail] | None:
+    """Wait for the code mail an application sent after Submit (arrived after `since`, mentions a code, and names
+    the company in the sender, subject or body). Returns (code, mail) or None."""
+    words = [w for w in re.findall(r"[a-z0-9]+", (company or "").lower()) if len(w) > 2 and w not in {"inc", "llc", "the"}]
+
+    def names_company(m: RawMail) -> bool:
+        hay = f"{m.from_addr}\n{m.subject}\n{m.body[:3000]}".lower()
+        return not words or any(w in hay for w in words)
+
+    mail = wait_for(cfg, since=since, timeout_s=timeout_s, poll_s=poll_s, fetch=fetch,
+                    body_match=lambda m: bool(CODE_MAIL.search(f"{m.subject}\n{m.body[:3000]}")) and names_company(m))
+    if mail is None:
+        return None
+    code = extract_code(f"{mail.subject}\n{mail.body}")
+    return (code, mail) if code else None

@@ -90,6 +90,23 @@ def detect_ats(url: str) -> tuple[str | None, dict]:
         if len(s) >= 1:
             return "workday", {"host": host, "tenant": tenant, "site": s[0], "external_path": None, "req_id": None}
 
+    # Watch-reader platforms (sources/watch_readers.py). Kind names match Smart Apply's intake.detect_ats. These
+    # kinds have no canonical_key/ats_identity form: their jobs keep the normalized-URL key they always had.
+    if host == "jobs.smartrecruiters.com" and segs:
+        m = re.match(r"\d+", segs[1]) if len(segs) >= 2 else None
+        return "smartrecruiters", {"company": segs[0], "posting_id": m.group(0) if m else None}
+    if host.endswith(".oraclecloud.com") and "/hcmUI/CandidateExperience" in p.path:
+        def _after(name: str) -> str | None:
+            return segs[segs.index(name) + 1] if name in segs and segs.index(name) + 1 < len(segs) else None
+        return "oracle_hcm", {"host": host, "site": _after("sites"), "job_id": _after("job") or _after("preview")}
+    if (host.endswith(".eightfold.ai") or host == "apply.careers.microsoft.com") and len(segs) >= 3 \
+            and segs[0] == "careers" and segs[1] == "job":
+        return "eightfold", {"host": host, "job_id": segs[2], "domain": q.get("domain")}
+    if host == "ats.rippling.com" and len(segs) >= 3 and segs[1] == "jobs":
+        return "rippling", {"board": segs[0], "job_id": segs[2].lower()}
+    if q.get("icims") == "1" and len(segs) >= 2 and segs[0] == "jobs" and segs[1].isdigit():
+        return "jibe", {"host": host, "job_id": segs[1]}
+
     return None, {}
 
 

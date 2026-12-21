@@ -30,7 +30,7 @@ def test_scan_em_dashes_tex_and_md():
 
 
 def test_scan_dates_rules():
-    tex = ("{B.S. Computer Science; GPA: 3.50}{Aug. 2024 -- May 2028}\n"
+    tex = ("{B.S. Computer Science; GPA: 3.70}{Aug. 2024 -- May 2028}\n"
            "{Project}{Jan. 2031}\n"
            "{Other}{Aug. 2026}\n"
            "{Fine}{Jun. 2026}\n"
@@ -123,7 +123,7 @@ def test_scan_log_warnings():
 def _real_cfg(cfg):
     import json
     from pipeline.paths import PROJECT_ROOT
-    real = json.loads((PROJECT_ROOT / "config.json" if (PROJECT_ROOT / "config.json").exists() else PROJECT_ROOT / "config.example.json").read_text(encoding="utf-8"))["verify"]
+    real = json.loads((PROJECT_ROOT / "config.json").read_text(encoding="utf-8"))["verify"]
     cfg.verify.pdflatex = real["pdflatex"]
     cfg.verify.pdfinfo = real["pdfinfo"]
     cfg.verify.compile = True

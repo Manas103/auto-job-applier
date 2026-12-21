@@ -23,7 +23,9 @@ def dashboard_url(cfg: Config, path: str = "/") -> str:
 
 def build_toast_xml(title: str, body: str, *, launch: str, actions: list[tuple[str, str]] = (),
                     attribution: str = "Smart Apply", sound: str = "ms-winsoundevent:Notification.Default") -> str:
-    toast = ET.Element("toast", {"scenario": "reminder", "duration": "long", "activationType": "protocol", "launch": launch})
+    # short and self-dismissing (Alex, 2026-12-02: "I only want them to last for a little bit"); "reminder" kept
+    # them on screen until clicked. Missed ones stay in the Action Center.
+    toast = ET.Element("toast", {"duration": "short", "activationType": "protocol", "launch": launch})
     visual = ET.SubElement(toast, "visual")
     binding = ET.SubElement(visual, "binding", {"template": "ToastGeneric"})
     t1 = ET.SubElement(binding, "text", {"hint-maxLines": "2"})
@@ -84,3 +86,54 @@ def batch_ready_toast(cfg: Config, ready: int, needs_human: int) -> bool:
     return toast(cfg, "Smart Apply: batch ready", body, tag="batch",
                  actions=[("Open review window", dashboard_url(cfg, "/open-review")),
                           ("Show list", dashboard_url(cfg, "/review"))])
+
+
+# ---------------------------------------------------------------- apply-on-release (2026-12-02)
+
+def _job(app) -> str:
+    return f"{app.company}: {(app.title or '')[:60]}"
+
+
+def submitted_toast(cfg: Config, app) -> bool:
+    """One per automatic submit (Alex, 2026-12-02), so a mistake would be seen the same day."""
+    return toast(cfg, "Submitted", _job(app), tag=f"sub{app.id}", respect_quiet_hours=True,
+                 actions=[("Show", dashboard_url(cfg, f"/app/{app.id}"))])
+
+
+def held_toast(cfg: Config, app, reason: str) -> bool:
+    return toast(cfg, "Held for you", f"{_job(app)}\n{reason[:120]}", tag=f"held{app.id}",
+                 actions=[("Show", dashboard_url(cfg, f"/app/{app.id}"))])
+
+
+def need_you_toast(cfg: Config, app, kind: str) -> bool:
+    """A window just came up on the side monitor for a step only Alex can do. Always shown (he is at the computer:
+    presence decided that), quiet hours or not."""
+    body = {"captcha": "Solve the CAPTCHA, then click Submit.",
+            "code": "The code is on your clipboard: Ctrl+V, then Enter."}.get(kind, "Needs you.")
+    return toast(cfg, f"{'CAPTCHA' if kind == 'captcha' else 'Email code'}: {app.company}", body,
+                 tag=f"need{app.id}", respect_quiet_hours=False)
+
+
+def unconfirmed_toast(cfg: Config, app) -> bool:
+    return toast(cfg, "No confirmation mail", f"{_job(app)}\nSubmitted 24 h ago, no confirmation yet: check it.",
+                 tag=f"unconf{app.id}", actions=[("Show", dashboard_url(cfg, f"/app/{app.id}"))])
+
+
+def questions_toast(cfg: Config, n: int, minutes: int | None = None) -> bool:
+    """The one daily toast for questions only Alex can answer (questions_inbox.daily_toast); opens the home page."""
+    about = f", about {minutes} min" if minutes else ""
+    return toast(cfg, f"{n} question{'s' if n != 1 else ''} waiting{about}",
+                 "Answer once on the home page; the waiting jobs refill on their own.", tag="questions",
+                 launch=dashboard_url(cfg, "/#questions"), actions=[("Answer", dashboard_url(cfg, "/#questions"))])
+
+
+def blocked_question_toast(cfg: Config, company: str, title: str, tier: str, label: str) -> bool:
+    """An S/A application stopped on one of his questions (questions_inbox.maybe_toast_blocked): shown at once."""
+    body = f"{company}: {(title or '')[:50]}\n{label[:110]}" if label else f"{company}: {(title or '')[:60]}"
+    return toast(cfg, f"{tier}-tier job waiting on your answer", body, tag="qblocked",
+                 launch=dashboard_url(cfg, "/#questions"), actions=[("Answer", dashboard_url(cfg, "/#questions"))])
+
+
+def summary_toast(cfg: Config, lines: list[str]) -> bool:
+    return toast(cfg, "Smart Apply today", "\n".join(lines)[:240], tag="summary",
+                 actions=[("Open", dashboard_url(cfg, "/"))])

@@ -128,7 +128,7 @@ def test_enqueue_writes_priority_and_scores_unscored_company_first(cfg, conn, mo
     assert pool.enqueue(job.id)
     assert asked == [["Fresh Co"]]
     assert dbmod.job_by_id(conn, job.id).priority == 88
-    assert pool.q.get_nowait()[0] == -88
+    assert pool.q.get_nowait()[0] == -(88 + 1000)     # just found, so fresh: pipeline/fresh.py queue boost
 
 
 def test_lite_job_waits_until_an_archetype_is_approved(cfg, tiers_on, conn, fake_log):
@@ -310,3 +310,30 @@ def test_check_and_approve_archetype(cfg, conn):
     meta["projects"][0]["relationship"] = "new"
     (d / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
     assert any(f.code == "meta_invalid" for f in lite.check_archetype(cfg, "data"))
+
+
+def test_plain_swe_title_ignores_ai_boilerplate_but_keeps_clear_domains():
+    """Gusto/T-Mobile 2026-12-01: 'AI-powered' company copy put plain SWE roles on the ml resume."""
+    ai_copy = "We are an AI-powered company. Our AI and machine learning platform uses AI everywhere. " * 3
+    assert classify_archetype("Software Engineer Intern", ai_copy + "Build REST APIs.") == "backend"
+    assert classify_archetype("Software Engineer Intern, Machine Learning", ai_copy) == "ml"
+    assert classify_archetype("Software Engineering Intern", "Flight software for spacecraft; embedded C on "
+                              "avionics hardware; firmware and RTOS work.") == "systems"
+    assert classify_archetype("Software Engineer Intern", "We have a networking team.") == "backend"
+    assert classify_archetype("Data Analyst Intern", ai_copy) == "data"
+
+
+def test_restart_requeues_approved_cheap_lane_jobs_but_not_shelved_or_do_not_apply(cfg, tiers_on, conn, fake_log):
+    _archetype(cfg)
+    _score(conn, "Small Co", 30, "D")
+    cfg._data["worker"]["requeue_ready_on_start"] = False
+    ok, _ = _mk_job(conn, cfg, company="Small Co")
+    shelved, _ = _mk_job(conn, cfg, company="Small Co")
+    dna, _ = _mk_job(conn, cfg, company="Small Co")
+    for j in (ok, shelved, dna):
+        dbmod.update_job(conn, j.id, state=JobState.APPROVED)
+    dbmod.add_flag(conn, shelved.id, "shelved")
+    dbmod.add_flag(conn, dna.id, "do_not_apply")
+    pool = wk.WorkerPool(cfg, cfg.db_path, n_threads=1)
+    pool.recover(conn)
+    assert [x[2] for x in pool.lite_q.queue] == [ok.id]

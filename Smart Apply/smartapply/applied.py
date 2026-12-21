@@ -9,7 +9,7 @@ from __future__ import annotations
 import sqlite3
 import urllib.parse
 
-from . import db, intake, memory, tracker
+from . import db, intake, memory, review_watch, tracker
 from .config import Config
 from .log import get_logger
 from .models import AppState
@@ -29,8 +29,11 @@ CONFIRMATION_URL_PATTERNS = {
 
 
 def url_confirms(ats: str | None, url: str) -> bool:
+    # a Workday session timeout right after the submit redirects to login?redirect=%2F...%2FjobTasks%2Fcompleted%2F...
+    # (Applied Materials, 2026-12-02), so the decoded URL counts too
+    from urllib.parse import unquote
     for frag in CONFIRMATION_URL_PATTERNS.get(ats or "", ()):
-        if frag in (url or ""):
+        if frag in (url or "") or frag in unquote(url or ""):
             return True
     return False
 
@@ -49,13 +52,17 @@ def mark_applied_in_pipeline(cfg: Config, job_id: int) -> bool:
     url = f"{str(cfg.pipeline_dashboard).rstrip('/')}/job/{job_id}/applied"
     data = urllib.parse.urlencode({"csrf": token}).encode("utf-8")
     try:
-        http_post(url, data, headers={"Content-Type": "application/x-www-form-urlencoded"}, timeout=10)
+        http_post(url, data, headers={"Content-Type": "application/x-www-form-urlencoded"}, timeout=60)
         return True
     except HttpError as e:
         # 303 redirect is the success path for that route; urllib raises on 3xx without Location handling only for some codes
         if e.status in (303, 302, 301):
             return True
         log.warning("pipeline applied POST failed: %s", e)
+        return False
+    except OSError as e:
+        # a slow pipeline dashboard (timeout) must not lose the local record (Genentech 2026-12-15: a 500 and no mark)
+        log.warning("pipeline applied POST did not answer: %s", e)
         return False
 
 
@@ -64,6 +71,12 @@ def mark_applied(conn: sqlite3.Connection, cfg: Config, app_id: int, *, source: 
     ok = mark_applied_in_pipeline(cfg, app.job_id)
     remembered = 0
     if app.state != AppState.APPLIED:
+        # what he changed on the [SUBMIT] tab before submitting: the measured error rate (review_watch)
+        if app.state == AppState.READY_FOR_REVIEW:
+            try:
+                review_watch.record_review(conn, app, source=source)
+            except Exception as e:  # noqa: BLE001
+                log.warning("review diff skipped for app %s: %s", app_id, e)
         try:
             remembered = memory.remember_from_application(conn, app)
         except Exception as e:  # noqa: BLE001

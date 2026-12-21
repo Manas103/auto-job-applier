@@ -1,0 +1,26 @@
+# Skills-line terms the v2 resume may claim, each with the evidence that backs it (plan approved 2026-11-17).
+#
+# A term goes on a skills line only when it is here, and the lane fills the line with the posting's own terms first.
+# Evidence references:
+#   project:<id>        a library project in projects.yaml that lists the term under keywords
+#   experience:<id>     ids of your ASSETS.md section 2 experiences
+#   opensource:<id>     your open-source contributions
+#   research:<id>       your research projects
+#   coursework          a course in ASSETS.md section 6
+# Groups: Languages | Frameworks & Libraries | ML & Data | Cloud & DevOps | Databases | Systems & Concepts
+# Check: `python -m pipeline keywords validate`.
+
+# EXAMPLE FILE for the example applicant in ASSETS.md. Replace with your own terms and evidence.
+
+skills:
+  # Languages
+  Python: {group: Languages, evidence: [coursework]}
+  Go: {group: Languages, evidence: [project:example-url-shortener]}
+  SQL: {group: Languages, evidence: [coursework]}
+
+  # Databases
+  PostgreSQL: {group: Databases, evidence: [project:example-url-shortener]}
+  Redis: {group: Databases, evidence: [project:example-url-shortener]}
+
+  # Cloud & DevOps
+  Docker: {group: Cloud & DevOps, evidence: [project:example-url-shortener]}

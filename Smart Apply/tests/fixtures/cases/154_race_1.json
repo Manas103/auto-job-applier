@@ -1,0 +1,30 @@
+{
+ "app_id": 154,
+ "company": "IEX",
+ "why": "must not break: plain race list (Greenhouse)",
+ "question": {
+  "id": "race",
+  "label": "Race",
+  "type": "select",
+  "required": false,
+  "options": [
+   "Decline To Self Identify",
+   "Two or More Races",
+   "Native Hawaiian or Other Pacific Islander",
+   "White",
+   "Hispanic or Latino",
+   "Black or African American",
+   "Asian",
+   "American Indian or Alaskan Native"
+  ],
+  "section": "eeoc"
+ },
+ "job": {
+  "title": "Platform Engineer Intern",
+  "company": "IEX",
+  "locations": "[\"New York\"]",
+  "jd_text": "About IEX\n\nIEX is an exchange operator and technology company dedicated to innovating for performance in capital markets. Founded in 2012, IEX launched a new kind of securities exchange in 2016 that combines a transparent business model and unique architecture designed to protect investors. Today, IEX applies its proprietary technology and experience to drive performance across asset classes, serve investors, and advocate for transparent and competitive markets.\n\nAbout the Role\n\nPlatform Engineering builds and supports the automation, provisioning, CI/CD, developer tooling, and observability used by IEX technology teams. As an intern, you will work with platform engineers and partners across Technology to improve the systems that support IEX’s Linux-based infrastructure. We’re software engineers who love infrastructure. We treat the platforms we build as products for the engineers who use them, making common workflows easier to automate, monitor, and troubleshoot while maintaining the operational discipline required by production systems.\n\nYou will apply programming and problem-solving skills to real operational work: automating repeatable tasks, improving deployment and monitoring workflows, building useful dashboards and reports, and documenting how tools are used. With guidance from experienced engineers, you will contribute to a scoped project from discovery through implementation, testing, documentation, and user feedback.\n\nNo prior finance experience is required. We are looking for someone who is curious about systems, enjoys learning deeply, and wants to build reliable tools used by other engineers.\n\nAbout You:\n\nCurious, self-motivated, and eager to learn from experienced engineers.\n\nStrong analytical and problem-solving skills.\n\nOrganized and detail-oriented.\n\nA collaborative team player who can work effectively with technical and non-technical partners.\n\nClear written and verbal communication skills.\n\nInterested in IEX’s mission to build fairer and more transparent markets.\n\nWhat You’ll Do:\n\nDevelop and improve software for Linux provisioning, environment checks, deployment workflows, and reporting.\n\nContribute to CI/CD workflows and supporting tools used to build, test, and deploy internal services.\n\nBuild or improve dashboards and monitoring that make platform health and environment status easier to understand.\n\nIntegrate internal tools and third-party APIs to collect, query, and report on operational data.\n\nWork with platform engineers and internal users to identify opportunities to improve our toolset, propose solutions, and document operational processes.\n\nTest changes, troubleshoot issues, participate in code reviews and design sessions, and use Git to collaborate.\n\nYour Background:\n\nUndergraduate student working toward a degree in Computer Science, Software Engineering, Systems Administration, Information Technology, or a similar field.\n\nYou enjoy programming in languages such as Rust, Go, or Python and automating tasks with Bash.\n\nYou enjoy experimenting with Linux, including distributions such as Ubuntu, CentOS, or RHEL, and perhaps a Linux desktop environment.\n\nSome experience working with third-party APIs and building API clients.\n\nExperience with Linux installation or administration, virtualization, Linux storage technologies, or Ansible and other automation tools is a plus.\n\nWhat You’ll Gain:\n\nHands-on experience with Linux infrastructure, automation, CI/CD, observability, and developer tooling.\n\nMentorship and collaboration with engineers responsible for production-facing internal platforms.\n\nThe opportunity to ship a scoped improvement and see how it is tested, documented, and used by internal customers.\n\nOur job titles may span more than one career level. The starting annual base pay is $45.00/hour for this NY-based position. The actual base pay is dependent upon many factors, such as: training, transferable skills, work experience, business needs and market demands. The annual base pay range is subject to change and may be modified in the future. This role is eligible for bonus and equity.\n\nHere at IEX, we are dedicated to an inclusive workplace and culture. We are an Equal Opportunity Employer that does not discriminate on the basis of actual or perceived race, color, creed, religion, alienage or national origin, ancestry, citizenship status, age, disability or handicap, sex, marital status, veteran status, sexual orientation, genetic information or any other characteristic protected by applicable federal, state or local laws. This policy not only complies with all applicable laws and protects workers' rights but is vital to IEX’s overall mission and values.\n\nNotice Regarding Use of Automated Employment Decision",
+  "date_posted": "2026-09-01"
+ },
+ "expect": "Asian"
+}

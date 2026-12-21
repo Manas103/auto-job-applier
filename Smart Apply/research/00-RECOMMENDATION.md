@@ -58,7 +58,7 @@ Total Job Application Process Flow (read-only)        Archon v2 (read-only)
 
 **Profile and answer bank** (`profile.yaml`): built once from the pipeline's `playbooks/ASSETS.md` (its single source of truth about Alex). Contact, school, GPA, graduation May 2028, links, work authorization (U.S. permanent resident: authorized, no sponsorship), and the voluntary EEO answers chosen once. Also the reusable answers to questions that recur ("available to start", "how did you hear", "commutable to X"). A per-question memory grows as answers are approved, as job-apply-plugin does.
 
-**Resume handling:** copy `roles/<folder>/ideal_candidate_realistic_*.pdf` to `applications/<job>/<First>_<Last>_Resume.pdf` (recruiters see the filename; the "full ideal" PDF uses a fictional candidate and is never uploaded). Verify the upload succeeded on the page (`file-upload-successful` on Workday, filename shown elsewhere).
+**Resume handling:** copy `roles/<folder>/ideal_candidate_realistic_*.pdf` to `applications/<job>/Alex_<Last>_Resume.pdf` (recruiters see the filename; the "full ideal" PDF uses a fictional candidate and is never uploaded). Verify the upload succeeded on the page (`file-upload-successful` on Workday, filename shown elsewhere).
 
 **Prefetchers** (pure HTTP, no browser): Workday job detail + questionnaire + approot flags; Greenhouse `?questions=true`; Lever apply-page `baseTemplate` JSON; Ashby GraphQL; Rippling, Gem, Jobvite, SmartRecruiters as adapters are added. Output is one normalized `questions.json` per job (label, type, required, options).
 
@@ -74,7 +74,7 @@ Total Job Application Process Flow (read-only)        Archon v2 (read-only)
 
 **Workday accounts:** a local vault (`keyring`, DPAPI on Windows) keyed by employer tenant; one generated password per tenant that satisfies that tenant's `account/configuration` rules. Before applying, read `approot.featureFlags.accountVerification`; when true, the daemon watches Gmail over IMAP (Archon's app password, `BODY.PEEK` read-only) for the verification link and opens it in the same profile. Duplicate accounts can disqualify, so the vault is checked first and "sign in" is preferred over "create".
 
-**Gmail (IMAP, read-only):** verification links (Workday, Eightfold), PINs (Oracle), post-submit security codes (Greenhouse), and confirmation emails. Reuses Archon's `GMAIL_ADDRESS` / `GMAIL_APP_PASSWORD` from `C:\Users\you\Downloads\Archon v2\.env`; same `BODY.PEEK` discipline as `archon/mail.py`.
+**Gmail (IMAP, read-only):** verification links (Workday, Eightfold), PINs (Oracle), post-submit security codes (Greenhouse), and confirmation emails. Reuses Archon's `GMAIL_ADDRESS` / `GMAIL_APP_PASSWORD` from `C:\Users\Alex\Downloads\Archon v2\.env`; same `BODY.PEEK` discipline as `archon/mail.py`.
 
 **Tracker and handoff:** `applications.sqlite3` with states `queued, prefetched, drafted, filling, ready_for_review, needs_human (reason), applied, failed, skipped`. On `ready_for_review`: Windows toast (via `~\.claude\hooks\toast-lib.ps1` as Archon does) and the window brought forward. "Applied" detection, in order of reliability: the tab's URL reaching a confirmation path (polled from CDP's plain `/json` list, which needs no attachment: Greenhouse `/confirmation`, Lever `/thanks`, Jobvite `/applyConfirmation`, SmartRecruiters `/success`, Phenom `/applythankyou`); Workday `alreadyAppliedPage` on next visit; a confirmation email (Archon already classifies `confirmation` mails); and a manual "mark applied" fallback. Archon's "5 submitted/day" reads from this table.
 

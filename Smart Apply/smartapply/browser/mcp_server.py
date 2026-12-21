@@ -36,7 +36,7 @@ from .guard import SUBMIT_TEXT, Guard
 
 log = logging.getLogger("smartapply.mcp")
 
-TOOL_NAMES = ["page_info", "snapshot", "fill", "fill_many", "fill_profile", "fill_password", "select", "check", "click", "upload",
+TOOL_NAMES = ["page_info", "snapshot", "fill", "fill_many", "fill_profile", "fill_password", "select", "options", "check", "click", "upload",
               "open_application_form", "navigate", "wait", "read_verification_mail", "report"]
 
 INSTRUCTIONS = (
@@ -59,9 +59,18 @@ SNAPSHOT_JS = r"""
     const r = el.getBoundingClientRect();
     if (r.width === 0 && r.height === 0) return false;
     if (r.right < 0 || r.bottom < 0) return false;
-    if (parseFloat(cs.opacity || '1') === 0 && !el.matches('input[type=file]')) return false;
+    if (parseFloat(cs.opacity || '1') === 0 && !el.matches('input[type=file]') && !drawnBox(el)) return false;
     return true;
   };
+  // Eightfold (PayPal, 2026-11-10): race checkboxes are opacity-0 inputs under a drawn box, with a visible label;
+  // dropping them left the question "with no interactive checkboxes" for Alex
+  function drawnBox(el) {
+    if (!el.matches('input[type=checkbox], input[type=radio]')) return false;
+    const l = (el.id && document.querySelector('label[for="' + CSS.escape(el.id) + '"]')) || el.closest('label');
+    if (!l) return false;
+    const r = l.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && parseFloat(getComputedStyle(l).opacity || '1') > 0;
+  }
   const txt = (el, n) => ((el && (el.innerText || el.textContent) || '') + '').replace(/\s+/g, ' ').trim().slice(0, n || 80);
   const byIds = (ids) => (ids || '').split(/\s+/).filter(Boolean).map(i => document.getElementById(i)).filter(Boolean).map(e => txt(e, 120)).join(' ');
   const labelOf = (el) => {
@@ -170,17 +179,31 @@ SNAPSHOT_JS = r"""
     const t = txt(el, 160);
     if (t && !errors.includes(t) && !/^error:?$/i.test(t)) errors.push(t);
   }
-  const CAPTCHA_RX = /captcha-delivery|recaptcha|hcaptcha|turnstile|arkose|funcaptcha|challenges\.cloudflare|geo\.captcha|perimeterx|px-captcha/i;
-  let captcha = '';
+  const CAPTCHA_RX = /captcha-delivery|recaptcha|hcaptcha|turnstile|arkose|funcaptcha|challenges\.cloudflare|geo\.captcha|perimeterx|px-captcha|verifycenter\/captcha/i;
+  // 2026-11-10 (Verition, Match Group): a reCAPTCHA badge or a checkbox widget at the foot of a form stopped the
+  // agent before it filled anything. Only a challenge (image grid, interstitial, bot wall) blocks; an invisible
+  // check is ignored; a checkbox widget is left for Alex after everything else is filled.
+  let captcha = '', captchaBlocking = false;
+  const inputsOnPage = [...document.querySelectorAll('input:not([type=hidden]), select, textarea')].filter(vis).length;
   for (const fr of document.querySelectorAll('iframe')) {
     const src = fr.getAttribute('src') || '';
-    if (CAPTCHA_RX.test(src) && vis(fr)) { captcha = (fr.getAttribute('title') || 'iframe') + ' ' + src.slice(0, 80); break; }
+    if (!CAPTCHA_RX.test(src) || !vis(fr)) continue;
+    const h = fr.getBoundingClientRect().height;
+    if (/size=invisible/.test(src) || h < 30) continue;
+    const blocking = /bframe|frame=challenge|captcha-delivery|px-captcha|geo\.captcha|arkose|funcaptcha/i.test(src) && h > 100
+      || /captcha-delivery|geo\.captcha|px-captcha/i.test(src) || inputsOnPage < 2;
+    captcha = (fr.getAttribute('title') || 'iframe') + ' ' + src.slice(0, 80);
+    captchaBlocking = captchaBlocking || blocking;
+    if (blocking) break;
   }
   if (!captcha) {
-    const el = document.querySelector('.g-recaptcha, .h-captcha, .cf-turnstile, [data-sitekey], #px-captcha, [id^="ddChallenge"]');
-    if (el && vis(el)) captcha = el.id || el.className || 'captcha widget';
+    const el = document.querySelector('.g-recaptcha, .h-captcha, .cf-turnstile, #px-captcha, [id^="ddChallenge"]');
+    if (el && vis(el) && el.getBoundingClientRect().height >= 30) {
+      captcha = el.id || el.className || 'captcha widget';
+      captchaBlocking = /px-captcha|ddChallenge/.test(captcha) || inputsOnPage < 2;
+    }
   }
-  return {url: location.href, title: document.title, items, errors, fields, headings, truncated, captcha,
+  return {url: location.href, title: document.title, items, errors, fields, headings, truncated, captcha, captchaBlocking,
           hasForm: !!document.querySelector('form'), fileInputs: document.querySelectorAll('input[type=file]').length};
 }
 """
@@ -217,8 +240,11 @@ def generic_review_reached(page) -> bool:
 
 def format_snapshot(d: dict[str, Any]) -> str:
     lines = [f"URL: {d.get('url', '')}", f"TITLE: {d.get('title', '')}"]
-    if d.get("captcha"):
+    if d.get("captcha") and d.get("captchaBlocking", True):
         lines.append(f"CAPTCHA_PRESENT: {d['captcha']} (never solve it: call report with status blocked, reason captcha, and finish)")
+    elif d.get("captcha"):
+        lines.append(f"CAPTCHA_WIDGET: {d['captcha']} (a checkbox CAPTCHA that is part of the form: never touch or solve it; "
+                     "fill every other field, then report status needs_human, reason captcha, with it in left_for_human)")
     if d.get("errors"):
         lines.append("ERRORS ON PAGE: " + " || ".join(d["errors"][:8]))
     lines.append("")
@@ -425,7 +451,13 @@ class Tab:
     def write_report(self) -> Path:
         path = self.state.workdir / "agent_report.json"
         actions = list(self.act.log) if self.act is not None else []
-        data = {"target_id": self.state.target_id, "url": self.page.url if self.page else "", "actions": actions,
+        try:
+            final = bool(self.page is not None and generic_review_reached(self.page))
+        except Exception:  # noqa: BLE001
+            final = False
+        # final_page: the tab sat on the review/final step when this was written (a refill keeps that run, see
+        # AgentAdapter.run)
+        data = {"target_id": self.state.target_id, "url": self.page.url if self.page else "", "final_page": final, "actions": actions,
                 "accounts": self.state.accounts, "reports": self.state.reports,
                 "guard": {"aborted": list(self.guard.aborted) if self.guard else [],
                           "dom_blocked": self.guard.dom_blocked_count() if self.guard else 0},
@@ -529,6 +561,15 @@ def _visible_options(t: "Tab", scope, limit: int = 200) -> list[tuple[Any, str]]
     return out
 
 
+def _opt_norm(s: str) -> str:
+    """Option text without a leading "I am" / "I'm" / article, case, spacing or end punctuation: "I am not a
+    protected veteran" is the option "Not a Protected Veteran" (Oracle HCM, 2026-11)."""
+    s = re.sub(r"\s+", " ", (s or "").strip().lower())
+    s = re.sub(r"^(i am|i\Wm)\s+", "", s)          # I'm with a straight or curly apostrophe
+    s = re.sub(r"^(a|an)\s+", "", s)
+    return s.strip(" .!")
+
+
 def _match_option(cands: list[tuple[Any, str]], wanted: str):
     w = wanted.strip().lower()
     for o, tx in cands:
@@ -539,6 +580,14 @@ def _match_option(cands: list[tuple[Any, str]], wanted: str):
         return starts[0][0]
     if len(starts) > 1 and w:
         return starts[0][0]
+    wn = _opt_norm(wanted)
+    if wn:
+        for o, tx in cands:
+            if _opt_norm(tx) == wn:
+                return o
+        for o, tx in cands:
+            if _opt_norm(tx).startswith(wn):
+                return o
     return None
 
 
@@ -691,13 +740,31 @@ def build_server(cfg, state: TabState):
         except Exception as e:  # noqa: BLE001
             return _err(e)
 
+    def _fits(loc, value: str) -> None:
+        """Ericsson (2026-12-02): an essay longer than the box's maxlength was cut mid-sentence ("I implemented a")."""
+        try:
+            ml = loc.first.get_attribute("maxlength", timeout=2000)
+        except Exception:  # noqa: BLE001
+            ml = None
+        if ml and ml.strip().isdigit() and 0 < int(ml) < len(value):
+            raise ValueError(f"this box takes at most {ml} characters and the text has {len(value)}: rewrite it as a "
+                             f"complete answer of at most {ml} characters (finish every sentence) and fill again")
+
+    def _not_cut(value: str, observed) -> None:
+        obs = str(observed or "")
+        if 20 < len(obs) < len(value) and value.startswith(obs):
+            raise ValueError(f"the box kept only the first {len(obs)} characters, cutting the answer mid-sentence: "
+                             f"rewrite it as a complete answer of at most {len(obs)} characters and fill again")
+
     @server.tool()
     async def fill(ref: str, value: str, slow: bool = False) -> str:
         """Type `value` into the text-like field `ref`. Use slow=true for autocomplete boxes that need real keystrokes
         (then snapshot to see the suggestions and click one)."""
         def fn(t: Tab):
             loc = t.locator(ref)
+            _fits(loc, value)
             observed = t.act.fill(loc, value, slow=slow)
+            _not_cut(value, observed)
             msg = f"filled {ref}: observed value {json.dumps(observed[:200], ensure_ascii=False)}"
             committed = _commit_combobox(t, loc, value)
             if committed:
@@ -718,7 +785,9 @@ def build_server(cfg, state: TabState):
             for it in items:
                 ref, value = str(it.get("ref", "")), str(it.get("value", ""))
                 try:
+                    _fits(t.locator(ref), value)
                     observed = t.act.fill(t.locator(ref), value, slow=bool(it.get("slow", False)))
+                    _not_cut(value, observed)
                     out.append(f"{ref}: ok ({json.dumps(observed[:80], ensure_ascii=False)})")
                 except Exception as e:  # noqa: BLE001
                     out.append(f"{ref}: {_err(e)}")
@@ -786,7 +855,8 @@ def build_server(cfg, state: TabState):
             f = _facts(loc)
             info = t.act.describe(loc)
             if f["tag"] == "select":
-                observed = t.act.select_option(loc, option)
+                texts = [x for x in loc.evaluate("e => [...e.options].map(o => (o.text || '').trim())") if x]
+                observed = t.act.select_option(loc, _match_option([(x, x) for x in texts], option) or option)
                 return f"selected {json.dumps(observed, ensure_ascii=False)} in {ref}"
             # custom widget: open it (its toggle button when it has one, else the control), then pick the option
             # inside the popup it controls (aria-controls); options may be role=option, gridcell, row or plain li
@@ -795,6 +865,40 @@ def build_server(cfg, state: TabState):
             t.page.wait_for_timeout(300)
             observed = t.act._read_value(loc) if f["tag"] in ("input", "select", "textarea") else ""
             return f"picked option in {ref}" + (f": observed {json.dumps(observed[:100], ensure_ascii=False)}" if observed else "")
+        try:
+            return await tab.call(fn)
+        except Exception as e:  # noqa: BLE001
+            return _err(e)
+
+    @server.tool()
+    async def options(ref: str) -> str:
+        """List the options of the dropdown `ref` (a native <select>, or a custom combobox/listbox) WITHOUT choosing
+        one. Use it instead of probing select() with a made-up option."""
+        def fn(t: Tab):
+            loc = t.locator(ref)
+            f = _facts(loc)
+            if f["tag"] == "select":
+                texts = [x for x in loc.evaluate("e => [...e.options].map(o => (o.text || '').trim())") if x]
+            else:
+                _open_widget(t, loc)
+                t.page.wait_for_timeout(350)
+                scope = _popup_for(t, loc)
+                cands = _visible_options(t, scope)
+                if not cands and scope is None:
+                    deadline = time.time() + 3
+                    while time.time() < deadline and not cands:
+                        t.page.wait_for_timeout(200)
+                        cands = _visible_options(t, None)
+                texts = [tx for _o, tx in cands]
+                try:
+                    t.page.keyboard.press("Escape")       # close the list again; nothing was chosen
+                except Exception:  # noqa: BLE001
+                    pass
+            if not texts:
+                return (f"{ref} lists no options yet (a search box lists them only after typing: fill(ref, first letter, "
+                        "slow=true), then snapshot)")
+            more = f" (+{len(texts) - 80} more)" if len(texts) > 80 else ""
+            return f"{ref} options: " + json.dumps(texts[:80], ensure_ascii=False) + more
         try:
             return await tab.call(fn)
         except Exception as e:  # noqa: BLE001

@@ -11,7 +11,7 @@ from typing import Any
 from . import browser as browser_mod
 from . import db
 from .config import Config
-from .sources import ashby, greenhouse, lever, workday
+from .sources import ashby, greenhouse, lever, watch_readers, workday
 from .sources.base import html_to_text
 from .urlnorm import detect_ats
 from .util import HttpError, http_get, now_iso
@@ -117,6 +117,8 @@ def _ats_fetch(job: Any, cfg: Config, html_cache: dict | None = None) -> tuple[s
     if kind == "workday" and params.get("external_path"):
         return workday.get_job_text(params["host"], params["tenant"], params["site"], params["external_path"],
                                     timeout=timeout), "workday_api"
+    if kind in watch_readers.JD_FETCHERS:
+        return watch_readers.JD_FETCHERS[kind](params, timeout), f"{kind}_api"
     return None, "none"
 
 

@@ -18,10 +18,73 @@
     "max_budget_usd": null
   },
   "batch": {
-    "size": 5
+    "size": 5,
+    "fresh_days": 4,
+    "cap_exempt_tiers": [
+      "S",
+      "A"
+    ]
   },
   "log_level": "INFO",
   "notify": {
     "enabled": false
+  },
+  "pipeline_root": "../Total Job Application process flow",
+  "auto_submit": {
+    "enabled_ats": [
+      "*"
+    ],
+    "never_ats": [],
+    "mode": "dry",
+    "max_per_day": 0,
+    "confirm_timeout_s": 60,
+    "min_confidence": 0.7
+  },
+  "release": {
+    "enabled": false,
+    "interval_s": 60,
+    "max_queued": 2,
+    "chrome_lane": true,
+    "paused_companies": []
+  },
+  "sa_fallback": {
+    "enabled": false,
+    "max_jobs": 0,
+    "max_per_site": 3,
+    "direct": true,
+    "_note": "Alex 2026-12-15 after the 8-job test: every tier. Workday/Greenhouse/Ashby Smart Apply first, Claude in Chrome when it stops; every other site straight to Claude in Chrome (direct). max_jobs 0 = no limit; max_per_site = hand-overs per site family a day."
+  },
+  "presence": {
+    "idle_away_s": 600,
+    "give_up_s": 900
+  },
+  "chrome_lane": {
+    "device_id": "",
+    "model": "",
+    "max_turns": 150,
+    "timeout_min": 40,
+    "submit_timeout_min": 8,
+    "max_turns_by_ats": {
+      "workday": 300
+    },
+    "timeout_min_by_ats": {
+      "workday": 75
+    },
+    "workers": 2
+  },
+  "chrome_trial": {
+    "enabled": false,
+    "size": 30,
+    "device_id": "",
+    "ats_caps": {
+      "workday": 5
+    },
+    "closed_note": "closed at 25 on 2026-12-15 (Alex approved the speed test, cic_test, which replaces the last 5)"
+  },
+  "cic_test": {
+    "enabled": false,
+    "per_cell": 4,
+    "max_days": 5,
+    "measure_first": true
   }
 }

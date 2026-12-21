@@ -56,10 +56,14 @@ class ChromeNotRunning(RuntimeError):
 class Chrome:
     def __init__(self, cfg: Config):
         self.exe = Path(str(cfg.chrome.exe))
+        self.db_path = getattr(cfg, "db_path", None)
         self.profile_dir = cfg.chrome_profile_dir
         self.extra_args = [str(a) for a in (cfg.chrome.get("extra_args") or [])]
         self.connect_timeout_s = int(cfg.chrome.get("connect_timeout_s", 15))
         self.max_tabs = int(cfg.chrome.get("max_tabs", 6))
+        # Where pop-ups (CAPTCHA, email code) appear: "portrait" = his vertical side monitor (Alex, 2026-12-02),
+        # falling back to the cascade on the main screen when no portrait monitor is connected; "main" = always cascade.
+        self.popup_monitor = str(cfg.chrome.get("popup_monitor", "portrait"))
         self._target_cache: dict[int, str] = {}   # id(page) -> targetId
 
     # ------------------------------------------------------------------ process
@@ -158,6 +162,11 @@ class Chrome:
                     break
                 if msg.get("id") == 2 and "error" in msg:
                     return False
+                if msg.get("method") == "Page.javascriptDialogOpening" and \
+                        (msg.get("params") or {}).get("type") == "beforeunload":
+                    # "Leave site? Changes you made may not be saved" on a filled form being reloaded by a refill
+                    ws.send(json.dumps({"id": 3, "method": "Page.handleJavaScriptDialog", "params": {"accept": True}}))
+                    continue
                 if msg.get("method") == "Page.loadEventFired":
                     return True
         return True
@@ -176,7 +185,8 @@ class Chrome:
 
     def attach(self, pw: Playwright, *, owned_targets: set[str] | None = None) -> Browser:
         """connect_over_cdp with a timeout; on a hang (Playwright #42882: a discarded tab never answers) close
-        tabs we do not own and retry once."""
+        blank chrome:// and about: tabs and retry once. Web pages are never closed here: with parallel fills a
+        timeout in one process closed every other application's tab (2026-10-29, 8 streams)."""
         port = self.devtools_port()
         if port is None:
             raise ChromeNotRunning("Chrome is not running")
@@ -184,13 +194,44 @@ class Chrome:
         try:
             return pw.chromium.connect_over_cdp(url, timeout=self.connect_timeout_s * 1000)
         except Exception as e:  # noqa: BLE001
-            log.warning("connect_over_cdp failed (%s); closing unowned tabs and retrying", e)
+            log.warning("connect_over_cdp failed (%s); closing blank tabs and retrying", e)
+            tracked = self._tracked_targets()
             for t in self.list_tabs():
                 if owned_targets and t.get("id") in owned_targets:
                     continue
-                if t.get("url", "").startswith(("chrome://", "about:")) or not owned_targets:
+                if t.get("url", "").startswith(("chrome://", "about:")):
+                    self.close_tab(t["id"])
+                # 2026-12-02: a stray second copy of a SuccessFactors page stopped answering and every attach hung
+                # for 20 minutes; an unresponsive page that no application row points at is closed
+                elif t.get("type") == "page" and t.get("id") not in tracked and not self._responds(t):
+                    log.warning("closing unresponsive untracked tab %s (%s)", t.get("id"), (t.get("url") or "")[:80])
                     self.close_tab(t["id"])
             return pw.chromium.connect_over_cdp(url, timeout=self.connect_timeout_s * 1000)
+
+    def _tracked_targets(self) -> set[str]:
+        """Tab ids any application row points at (never closed by the hang recovery)."""
+        try:
+            from .. import db
+            conn = db.connect(self.db_path)
+            return {r[0] for r in conn.execute("SELECT target_id FROM applications WHERE target_id IS NOT NULL")}
+        except Exception:  # noqa: BLE001
+            return set()
+
+    @staticmethod
+    def _responds(tab: dict, timeout: float = 5.0) -> bool:
+        ws_url = tab.get("webSocketDebuggerUrl")
+        if not ws_url:
+            return True          # another client holds it: not ours to judge
+        try:
+            import websocket     # websocket-client
+            ws = websocket.create_connection(ws_url, timeout=timeout, suppress_origin=True)
+            try:
+                ws.send(json.dumps({"id": 1, "method": "Runtime.evaluate", "params": {"expression": "1", "returnByValue": True}}))
+                return bool(json.loads(ws.recv()).get("result"))
+            finally:
+                ws.close()
+        except Exception:  # noqa: BLE001
+            return False
 
     @staticmethod
     def context(browser: Browser) -> BrowserContext:
@@ -400,7 +441,7 @@ class Chrome:
         return tids
 
     def unpark(self, browser: Browser, target_id: str, *, left: int = 80, top: int = 60) -> None:
-        """Bring the window on-screen. Only `Runner.open_review` calls this, only because Alex asked."""
+        """Bring the window on-screen. Only `Runner.open_review`, `present` and `pop_up` call this."""
         session = browser.new_browser_cdp_session()
         try:
             win = session.send("Browser.getWindowForTarget", {"targetId": target_id})["windowId"]
@@ -432,6 +473,34 @@ class Chrome:
             log.debug("z-order push failed: %s", e)
         return True
 
+    def pop_up(self, browser: Browser, target_id: str, slot: int = 0) -> bool:
+        """A fill stopped on a CAPTCHA: put its window on-screen in front and focused so Alex can solve it while
+        the challenge is still valid (Alex, 2026-10-30: "pop it up ... I can just do the captcha really quick").
+        It fills his vertical side monitor when one is connected (Alex, 2026-12-02), else cascades on the main one.
+        The only path besides the review commands that takes the foreground; used for CAPTCHAs and nothing else."""
+        left, top = 60 + (slot % 10) * 30, 40 + (slot % 10) * 24
+        self.unpark(browser, target_id, left=left, top=top)
+        hwnds = _chrome_windows_at(left, top)
+        area = portrait_work_area() if self.popup_monitor == "portrait" else None
+        if area is not None and hwnds:
+            try:
+                _move_physical(hwnds, area)
+            except Exception as e:  # noqa: BLE001
+                log.debug("side-monitor move failed: %s", e)
+        session = browser.new_browser_cdp_session()
+        try:
+            session.send("Target.activateTarget", {"targetId": target_id})
+        finally:
+            try:
+                session.detach()
+            except Exception:  # noqa: BLE001
+                pass
+        try:
+            _raise(hwnds or _chrome_windows_at(left, top))
+        except Exception as e:  # noqa: BLE001
+            log.debug("foreground raise failed: %s", e)
+        return True
+
     # ------------------------------------------------------------------ window
 
     def park_all(self, browser: Browser) -> None:
@@ -457,14 +526,113 @@ def foreground_window_handle() -> int:
         return 0
 
 
+class _PerMonitorAware:
+    """Run Win32 calls in physical pixels: CDP coordinates and DPI-unaware Win32 coordinates both shift whenever
+    Alex changes scaling or arrangement (measured 2026-12-02: 4K main at 150% put a CDP-placed window off-screen)."""
+
+    def __enter__(self):
+        import ctypes
+        self._u32 = ctypes.windll.user32
+        self._old = self._u32.SetThreadDpiAwarenessContext(ctypes.c_void_p(-4))   # PER_MONITOR_AWARE_V2
+        return self
+
+    def __exit__(self, *exc):
+        import ctypes
+        if self._old:
+            self._u32.SetThreadDpiAwarenessContext(ctypes.c_void_p(self._old))
+        return False
+
+
+def portrait_work_area() -> tuple[int, int, int, int] | None:
+    """(left, top, width, height) in physical pixels of a connected portrait (taller than wide) monitor's work area,
+    the right-most if several; None when there is none (Alex's vertical side monitor, 2026-12-02)."""
+    import ctypes
+    from ctypes import wintypes
+
+    class MONITORINFO(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT), ("rcWork", wintypes.RECT),
+                    ("dwFlags", wintypes.DWORD)]
+
+    found: list[tuple[int, int, int, int]] = []
+    u32 = ctypes.windll.user32
+
+    @ctypes.WINFUNCTYPE(ctypes.c_int, wintypes.HMONITOR, wintypes.HDC, ctypes.POINTER(wintypes.RECT), wintypes.LPARAM)
+    def visit(hmon, _hdc, _rect, _lp):
+        mi = MONITORINFO()
+        mi.cbSize = ctypes.sizeof(mi)
+        if u32.GetMonitorInfoW(hmon, ctypes.byref(mi)):
+            w = mi.rcWork
+            if (w.bottom - w.top) > (w.right - w.left):
+                found.append((w.left, w.top, w.right - w.left, w.bottom - w.top))
+        return True
+
+    try:
+        with _PerMonitorAware():
+            u32.EnumDisplayMonitors(None, None, visit, 0)
+    except Exception:  # noqa: BLE001
+        return None
+    return max(found) if found else None
+
+
+def _move_physical(hwnds: list[int], area: tuple[int, int, int, int]) -> None:
+    """Place windows over `area` (physical pixels) without activating them. Twice, because crossing to a monitor
+    with another scale makes Chrome resize itself to the new DPI after the first move."""
+    import ctypes
+    u32 = ctypes.windll.user32
+    left, top, width, height = area
+    flags = 0x0004 | 0x0010   # SWP_NOZORDER | SWP_NOACTIVATE
+    with _PerMonitorAware():
+        for _ in range(2):
+            for h in hwnds:
+                u32.SetWindowPos(h, 0, left, top, width, height, flags)
+
+
+def window_rect_physical(hwnd: int) -> tuple[int, int, int, int]:
+    import ctypes
+    from ctypes import wintypes
+    r = wintypes.RECT()
+    with _PerMonitorAware():
+        ctypes.windll.user32.GetWindowRect(hwnd, ctypes.byref(r))
+    return r.left, r.top, r.right - r.left, r.bottom - r.top
+
+
 def _send_to_back(left: int, top: int) -> int:
     """Push the Chrome top-level window at (left, top) (CDP DIPs) to the bottom of the z-order without activating
     it. Matched by position because `present` just put it at a slot no other SmartApply window uses. Returns how
     many windows were moved."""
     import ctypes
-    from ctypes import wintypes
     u32 = ctypes.windll.user32
     hwnd_bottom, flags = 1, 0x0001 | 0x0002 | 0x0010   # SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE
+    hits = _chrome_windows_at(left, top)
+    for h in hits:
+        u32.SetWindowPos(h, hwnd_bottom, 0, 0, 0, 0, flags)
+    return len(hits)
+
+
+def _bring_to_front(left: int, top: int) -> int:
+    return _raise(_chrome_windows_at(left, top))
+
+
+def _raise(hits: list[int]) -> int:
+    """`pop_up` only: raise and focus these Chrome windows. Windows refuses SetForegroundWindow to a background
+    process, so a TOPMOST/NOTOPMOST toggle puts it in front and a synthetic Alt tap lifts the lock."""
+    import ctypes
+    u32 = ctypes.windll.user32
+    for h in hits:
+        u32.ShowWindow(h, 9)                                  # SW_RESTORE
+        u32.SetWindowPos(h, -1, 0, 0, 0, 0, 0x0001 | 0x0002)  # HWND_TOPMOST
+        u32.SetWindowPos(h, -2, 0, 0, 0, 0, 0x0001 | 0x0002)  # HWND_NOTOPMOST: in front, not pinned
+        u32.keybd_event(0x12, 0, 0, 0)                        # Alt down/up
+        u32.keybd_event(0x12, 0, 0x0002, 0)
+        u32.SetForegroundWindow(h)
+    return len(hits)
+
+
+def _chrome_windows_at(left: int, top: int) -> list[int]:
+    """Visible Chrome top-level windows whose corner is at (left, top) in CDP DIPs (raw or DPI-scaled)."""
+    import ctypes
+    from ctypes import wintypes
+    u32 = ctypes.windll.user32
     hits: list[int] = []
 
     @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
@@ -483,6 +651,4 @@ def _send_to_back(left: int, top: int) -> int:
         return True
 
     u32.EnumWindows(visit, 0)
-    for h in hits:
-        u32.SetWindowPos(h, hwnd_bottom, 0, 0, 0, 0, flags)
-    return len(hits)
+    return hits

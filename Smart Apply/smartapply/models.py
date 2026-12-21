@@ -41,7 +41,7 @@ TRANSITIONS: dict[AppState, set[AppState]] = {
 }
 
 NEEDS_HUMAN_REASONS = ("captcha", "login", "verification_pending", "unanswered_required", "unknown_site",
-                       "adapter_error", "post_submit_code")
+                       "adapter_error", "post_submit_code", "submit_error", "submit_unconfirmed")
 
 
 @dataclass

@@ -54,13 +54,42 @@ def _shutdown() -> None:
     _last_used = 0.0
 
 
-atexit.register(_shutdown)
+# Playwright's sync API belongs to the thread that started it: a browser launched by one worker thread fails when
+# another thread (the second worker, the dashboard, the needs_jd retry) uses it, and the old failure path then
+# dropped a browser it could not close. Every browser call now runs on this one thread (2026-12-15).
+_EXEC = None
+_EXEC_LOCK = threading.Lock()
+
+
+def _executor():
+    global _EXEC
+    with _EXEC_LOCK:
+        if _EXEC is None:
+            from concurrent.futures import ThreadPoolExecutor
+            _EXEC = ThreadPoolExecutor(max_workers=1, thread_name_prefix="browser")
+        return _EXEC
+
+
+def _on_browser_thread(fn, *args, timeout: float | None = None):
+    return _executor().submit(fn, *args).result(timeout=timeout)
+
+
+def _shutdown_at_exit() -> None:
+    if _browser is None and _pw is None:
+        return
+    try:
+        _on_browser_thread(_shutdown, timeout=10)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+atexit.register(_shutdown_at_exit)
 
 
 def shutdown() -> None:
     """Public teardown, for a worker that wants to release memory explicitly."""
     with _LOCK:
-        _shutdown()
+        _on_browser_thread(_shutdown, timeout=30)
 
 
 def _get_browser():
@@ -93,7 +122,7 @@ def _get_browser():
 
 
 def render_text(url: str, timeout_s: int = 45) -> str | None:
-    global _warned, _last_used
+    global _warned
     try:
         import playwright.sync_api  # type: ignore  # noqa: F401
     except Exception:  # noqa: BLE001
@@ -104,61 +133,71 @@ def render_text(url: str, timeout_s: int = 45) -> str | None:
 
     with _LOCK:
         try:
-            browser = _get_browser()
-            # A fresh context per fetch keeps cookies and storage from leaking between
-            # postings, which the old launch-per-fetch got for free.
-            context = browser.new_context(user_agent=(
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
-                "Chrome/126.0.0.0 Safari/537.36"))
+            return _on_browser_thread(_render, url, timeout_s, timeout=timeout_s * 3 + 60)
+        except Exception as e:  # noqa: BLE001
+            log.warning("browser fetch failed for %s: %s", url, e)
+            return None
+
+
+def _render(url: str, timeout_s: int) -> str | None:
+    """Runs on the browser thread only."""
+    global _last_used
+    try:
+        browser = _get_browser()
+        # A fresh context per fetch keeps cookies and storage from leaking between
+        # postings, which the old launch-per-fetch got for free.
+        context = browser.new_context(user_agent=(
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
+            "Chrome/126.0.0.0 Safari/537.36"))
+        try:
+            page = context.new_page()
+            page.goto(url, wait_until="domcontentloaded", timeout=timeout_s * 1000)
             try:
-                page = context.new_page()
-                page.goto(url, wait_until="domcontentloaded", timeout=timeout_s * 1000)
+                page.wait_for_load_state("networkidle", timeout=min(15000, timeout_s * 1000))
+            except Exception:  # noqa: BLE001
+                pass
+            best = ""
+            for sel in _JD_SELECTORS:
                 try:
-                    page.wait_for_load_state("networkidle", timeout=min(15000, timeout_s * 1000))
+                    el = page.query_selector(sel)
+                    if el:
+                        t = (el.inner_text() or "").strip()
+                        if len(t) > len(best):
+                            best = t
+                        if len(best) > 800:
+                            break
                 except Exception:  # noqa: BLE001
-                    pass
-                best = ""
-                for sel in _JD_SELECTORS:
-                    try:
-                        el = page.query_selector(sel)
+                    continue
+            # Embedded ATS postings (Greenhouse, Lever) live in iframes; read those too.
+            for frame in page.frames:
+                if frame == page.main_frame:
+                    continue
+                try:
+                    for sel in _JD_SELECTORS + ["body"]:
+                        el = frame.query_selector(sel)
                         if el:
                             t = (el.inner_text() or "").strip()
                             if len(t) > len(best):
                                 best = t
-                            if len(best) > 800:
-                                break
-                    except Exception:  # noqa: BLE001
-                        continue
-                # Embedded ATS postings (Greenhouse, Lever) live in iframes; read those too.
-                for frame in page.frames:
-                    if frame == page.main_frame:
-                        continue
-                    try:
-                        for sel in _JD_SELECTORS + ["body"]:
-                            el = frame.query_selector(sel)
-                            if el:
-                                t = (el.inner_text() or "").strip()
-                                if len(t) > len(best):
-                                    best = t
-                                break
-                    except Exception:  # noqa: BLE001
-                        continue
-                if len(best) < 400:
-                    try:
-                        body = (page.inner_text("body") or "").strip()
-                        if len(body) > len(best):
-                            best = body
-                    except Exception:  # noqa: BLE001
-                        pass
-                return best or None
-            finally:
-                # Close the context, not the browser: the browser is the pool.
+                            break
+                except Exception:  # noqa: BLE001
+                    continue
+            if len(best) < 400:
                 try:
-                    context.close()
+                    body = (page.inner_text("body") or "").strip()
+                    if len(body) > len(best):
+                        best = body
                 except Exception:  # noqa: BLE001
                     pass
-                _last_used = time.monotonic()
-        except Exception as e:  # noqa: BLE001
-            log.warning("browser fetch failed for %s: %s", url, e)
-            _shutdown()  # a failure may have left the browser unusable
-            return None
+            return best or None
+        finally:
+            # Close the context, not the browser: the browser is the pool.
+            try:
+                context.close()
+            except Exception:  # noqa: BLE001
+                pass
+            _last_used = time.monotonic()
+    except Exception as e:  # noqa: BLE001
+        log.warning("browser fetch failed for %s: %s", url, e)
+        _shutdown()  # a failure may have left the browser unusable
+        return None

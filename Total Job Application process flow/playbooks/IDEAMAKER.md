@@ -59,11 +59,11 @@ Fixed: header, SU line, Acme Labs dates, lab dates, open-source dates. Everythin
 Order of operations (this order matters):
 1. From the no-brainer analysis, design the three projects the ideal version of Alex would have built for this role, with stack, month, and the one measured result each must demonstrate. Do this before looking at the existing portfolio (`playbooks/LIBRARY.md`, `playbooks/PORTFOLIO.md`).
 2. Now open the portfolio: shortlist candidates from `playbooks/LIBRARY.md` and read only those candidates' full rows in `playbooks/PORTFOLIO.md` (search, do not read it in full). For each designed project, an existing repo may take its place only if it is at least as strong for this reader. If an existing repo covers part of a design, claim the extended version (the Optiver tick-capture pipeline extended the DRW decoder; that was right). If the design is stronger, keep the design. Never let a good existing repo displace a great idea.
-3. Re-derive the Acme Labs framing, the GenAI Lab framing, the Vision include/exclude decision, the open-source framing, and the preprint decision for this reader. Do not reuse a prior role's framing wholesale; read the one or two nearest-domain prior folders (from INDEX.md) so you know what has been done and can say what is new. When the honest description of past work already matches the target, spend the effort on projects instead of framing (Roblox lesson: framing has diminishing returns, projects do not).
+3. Re-derive the Acme Labs framing, the GenAI Lab framing, the Vision include/exclude decision, the open-source framing, and the research-paper decision (ASSETS section 4) for this reader. Do not reuse a prior role's framing wholesale; read the one or two nearest-domain prior folders (from INDEX.md) so you know what has been done and can say what is new. When the honest description of past work already matches the target, spend the effort on projects instead of framing (Roblox lesson: framing has diminishing returns, projects do not).
 4. Coursework order and the `\hfill` logistics tag answer the posting's hard gate in zero lines.
 5. Skills line: only what the page substantiates; first language matches how the posting classifies the candidate.
-6. Dates: project months are in the past, not in the current month, and chronologically plausible with each other. Real artifacts (preprints) keep their real dates.
-7. Space: at one page, every line is paid for by cutting another. When you cut something strong (the preprints for GEA, the Triton bullet for Praxis), write the defense in the breakdown. Where a real tradeoff only becomes visible at one page, you may produce a second variant (`ideal_candidate_realistic_<slug>_<variant>.tex`) and say which to send and when.
+6. Dates: project months are in the past, not in the current month, and chronologically plausible with each other. Real artifacts (the research paper, tzarith) keep their real dates.
+7. Space: at one page, every line is paid for by cutting another. When you cut something strong (the research paper for GEA, the Triton bullet for Praxis), write the defense in the breakdown. Where a real tradeoff only becomes visible at one page, you may produce a second variant (`ideal_candidate_realistic_<slug>_<variant>.tex`) and say which to send and when.
 
 Bullet formula: `[strong verb] + [what was built] + [named technique] + [measured outcome]`. Weak bullets describe what you did; strong ones describe what changed because of it.
 
@@ -97,7 +97,7 @@ Realistic breakdown skeleton:
 ## Experience: SU Generative AI Lab
 ## SU Vision Lab: Included | Excluded           (the decision and why, even when it is easy)
 ## Projects                                    (each: stack, month, the one number to defend, why this order)
-## Open Source & Research                      (which framing, which preprint decision, what it cost)
+## Open Source & Research                      (which framing, which research-paper decision, what it cost)
 ## Skills
 ## Gap Analysis: Realistic Ideal vs. Full Ideal (table: gap / status closable-unclosable-closed / compensation on this resume)
 ## Structural Notes                            (what is new about this role relative to the set; transferable lessons)

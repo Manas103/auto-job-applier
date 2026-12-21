@@ -8,6 +8,7 @@ from datetime import date
 from typing import Any
 
 from .config import Config
+from .sources.base import title_category
 from .util import today as _today
 
 _MONTHS = {m: i for i, m in enumerate(
@@ -27,6 +28,26 @@ CITIZEN_HARD = re.compile(
     r"|requires?\s+(active\s+)?(u\.?\s?s\.?\s+)?citizenship",
     re.I)
 CITIZEN_SOFT = re.compile(r"u\.?\s?s\.?\s+citizen|citizenship|security clearance|\b(secret|top secret|ts/sci)\b|\bclearance\b", re.I)
+# PhD-only postings (Alex, 2026-12-01: he is an undergraduate and does not apply to them). A posting that
+# names a PhD stays in only when it also names bachelor's or undergraduate students ("BS/MS/PhD").
+PHD_TITLE = re.compile(r"\bph\.?\s?d\b|(?<!pre-)(?<!pre)\bdoctoral\b|\bdoctorate\b", re.I)
+# MBA / master's / "Graduate Intern" titles (Visa "Consulting & Analytics, MBA Intern" was filled on 2026-12-02 and
+# held only by its unknown location); "Undergraduate" never matches, "Bachelor's/Master's" stays in
+GRAD_TITLE = re.compile(r"\bMBA\b|\bmaster'?s\b|(?<!under)(?<!under-)\bgraduate\s+(intern|student|co-?op|program)|"
+                        r"\bM\.?S\.?\s+(intern|student)", re.I)
+UNDERGRAD_OK = re.compile(r"\bbachelor|\bundergrad|\bb\.?s\.?\s*(/|,|or\b|and\b)|\bbs/|\bb\.s\.|\bb\.a\.", re.I)
+# Graduate-only ("MS/PhD", "MS, or PhD candidates") is out too: he is an undergraduate (2026-12-02)
+# "Preferred Qualifications ... pursuing a PhD" is a wish, not a gate (Palo Alto Networks, 2026-12-02)
+PREFERRED = re.compile(r"preferred|nice[- ]to[- ]have|bonus|\ba plus\b|desired", re.I)
+REQUIRED = re.compile(r"required|minimum|basic qualifications|must\b|requirements", re.I)
+PHD_REQUIRED = re.compile(
+    r"(currently|actively)\s+(enrolled\s+in|pursuing|working\s+towards?)\s+(a\s+|an?\s+|your\s+)?(ph\.?\s?d|doctora)"
+    r"|\bph\.?\s?d\.?\s+(candidate|student)s?\b|\bdoctoral\s+(candidate|student)s?\b"
+    r"|pursuing\s+(a\s+)?(ph\.?\s?d|doctora\w*)\s+(degree\s+)?in\b"
+    # Meta (2026-12-16, Alex: "I don't have a PhD so don't apply to any jobs like the meta PhD one"):
+    # "Currently has, or is in the process of obtaining, a PhD in computer science"
+    r"|(in\s+the\s+process\s+of\s+obtaining|currently\s+(has|holds)|working\s+towards?|completing|enrolled\s+in)"
+    r"[^.;\n]{0,40}\b(ph\.?\s?d|doctora\w*)\b", re.I)
 ITAR = re.compile(r"\bITAR\b|export[- ]control|u\.?\s?s\.?\s+person", re.I)
 # Language that admits Alex even next to a citizenship line: permanent resident, green card, US national, etc.
 PR_OK = re.compile(r"permanent resident|green[- ]card|lawful permanent|\bu\.?\s?s\.?\s+national|"
@@ -53,6 +74,19 @@ class ScreenResult:
 
     def to_dict(self) -> dict[str, Any]:
         return {"verdict": self.verdict, "reason": self.reason, "flags": list(self.flags), "evidence": dict(self.evidence)}
+
+
+# A list's degree "Incomplete" means a degree still in progress, which is what Alex has (Alex 2026-12-15).
+DEGREE_IN_PROGRESS = re.compile(r"incomplete|in[- ]progress|pursuing|currently enrolled", re.I)
+# "Full-time Internship" is an internship worked full time, not a full-time job (State Street, VIAVI; Alex
+# 2026-12-15). An intern-conversion or new-grad title stays out.
+_INTERN_WORD = re.compile(r"\bintern(ship)?s?\b|\bco-?op\b", re.I)
+_NOT_INTERNSHIP = re.compile(r"conversion|new grad|return offer", re.I)
+
+
+def _fulltime_internship(matched: str, title: str) -> bool:
+    return bool(re.fullmatch(r"full[- ]time", matched.strip(), re.I) and _INTERN_WORD.search(title or "")
+                and not _NOT_INTERNSHIP.search(title or ""))
 
 
 def _norm_term(t: str) -> str:
@@ -111,20 +145,34 @@ def screen_metadata(job: Any, cfg: Config, today: date | None = None) -> ScreenR
     cats = set(cfg.screen.categories)
     cat = getattr(job, "category", "") or "Other"
     if cat not in cats:
-        return res.out(f"category:{cat}")
+        # a software or AI title wins over the list's category (Alex 2026-12-15)
+        strong = title_category(title)
+        if strong not in cats:
+            return res.out(f"category:{cat}")
 
     degrees = [str(d).lower() for d in (getattr(job, "degrees", None) or [])]
     req = (cfg.screen.require_degree or "").lower()
-    if req and degrees and not any(req.rstrip("'s") in d for d in degrees):
+    if req and degrees and not any(req.rstrip("'s") in d for d in degrees) \
+            and not any(DEGREE_IN_PROGRESS.search(d) for d in degrees):
         return res.out(f"degree_mismatch:{degrees}")
 
     excl = cfg.screen.exclude_title_regex
-    if excl and re.search(excl, tl, re.I):
+    if excl and any(not _fulltime_internship(m.group(0), title) for m in re.finditer(excl, tl, re.I)):
         return res.out("title_excluded", title=title)
+    if PHD_TITLE.search(title) and not UNDERGRAD_OK.search(title):
+        return res.out("phd_only_title", title=title)
+    if GRAD_TITLE.search(title) and not UNDERGRAD_OK.search(title):
+        return res.out("graduate_only_title", title=title)
 
     locs = getattr(job, "locations", None) or []
     if locs:
-        kinds = {classify_location(l) for l in locs}
+        kinds = {"remote" if BARE_REMOTE.match(l or "") else classify_location(l) for l in locs}
+        # a bare "Remote" says nothing about the country: it is U.S. only when nothing else is listed (NVIDIA
+        # "Toronto, Canada; Remote; Canada" went in as U.S. on 2026-12-08 because "remote" counted as a U.S. hint)
+        if "remote" in kinds:
+            kinds.discard("remote")
+            if not kinds:
+                kinds = {"us"}
         if "us" not in kinds:
             joined = "; ".join(locs)
             if kinds == {"non_us"} and bool(cfg.screen.get("us_locations_only", True)):
@@ -136,6 +184,7 @@ def screen_metadata(job: Any, cfg: Config, today: date | None = None) -> ScreenR
 
 
 _US_STATE = re.compile(r"\b(A[LKZR]|C[AOT]|D[EC]|FL|GA|HI|I[DLNA]|K[SY]|LA|M[EDAINSOT]|N[EVHJMYCD]|O[HKR]|PA|RI|S[CD]|T[NX]|UT|V[TA]|W[AVIY])\b")
+_US_STATE_AFTER_COMMA = re.compile(r",\s*(?:" + _US_STATE.pattern[3:-3] + r")\b")
 _US_EXPLICIT = re.compile(r"united states|\bu\.?s\.?a?\b|\bd\.c\.|washington,?\s*d\.?c\b|puerto rico", re.I)
 _US_STATE_NAMES = (
     "alabama|alaska|arizona|arkansas|california|colorado|connecticut|delaware|florida|georgia|hawaii|idaho|illinois|"
@@ -147,7 +196,7 @@ _US_CITIES = (
     "nyc|manhattan|brooklyn|jersey city|hoboken|san francisco|sf|south sf|bay area|silicon valley|palo alto|menlo park|"
     "mountain view|sunnyvale|santa clara|san jose|cupertino|redwood city|oakland|berkeley|seattle|redmond|bellevue|"
     "kirkland|los angeles|santa monica|irvine|san diego|chicago|boston|austin|dallas|plano|houston|denver|boulder|"
-    "atlanta|miami|west palm beach|boca raton|tampa|orlando|philadelphia|pittsburgh|arlington|mclean|reston|herndon|"
+    "atlanta|miami|west palm beach|boca raton|tampa|springfield|philadelphia|pittsburgh|arlington|mclean|reston|herndon|"
     "baltimore|charlotte|raleigh|durham|nashville|columbus|minneapolis|detroit|ann arbor|phoenix|scottsdale|"
     r"salt lake city|las vegas|portland|kansas city|st\.? louis|cincinnati|cleveland|indianapolis|milwaukee|madison|"
     "stamford|greenwich|princeton|newark|sacramento|san antonio|omaha|richmond|rochester|buffalo|albany|providence|"
@@ -167,6 +216,17 @@ _NON_US = re.compile(
     r"kenya|egypt|turkey|hungary|romania|bulgaria|greece|luxembourg|estonia|latvia|lithuania|slovakia|slovenia|"
     r"croatia|serbia|ukraine|vietnam|thailand|malaysia|indonesia|philippines|pakistan|bangladesh|sri lanka|"
     r"cayman\w*|bermuda|bahamas|"
+    # Every other country (HPE Heredia, Costa Rica got through as 'unknown' on 2026-12-01).
+    r"afghanistan|albania|algeria|andorra|angola|antigua|armenia|azerbaijan|barbados|belarus|belize|benin|bhutan|"
+    r"bolivia|bosnia|botswana|brunei|burkina faso|burundi|cambodia|cameroon|cape verde|chad|comoros|congo|"
+    r"costa rica|c[oô]te d.ivoire|ivory coast|cuba|cyprus|djibouti|dominica|dominican republic|ecuador|"
+    r"el salvador|equatorial guinea|eritrea|eswatini|ethiopia|fiji|gabon|gambia|ghana|grenada|guatemala|guinea|"
+    r"guyana|haiti|honduras|iceland|iran|iraq|jamaica|jordan|kazakhstan|kosovo|kuwait|kyrgyzstan|laos|lebanon|"
+    r"lesotho|liberia|libya|liechtenstein|madagascar|malawi|maldives|mali|malta|mauritania|mauritius|moldova|"
+    r"monaco|mongolia|montenegro|morocco|mozambique|myanmar|namibia|nepal|nicaragua|niger|north macedonia|oman|"
+    r"panama|papua new guinea|paraguay|rwanda|samoa|san marino|senegal|sierra leone|somalia|south sudan|sudan|"
+    r"suriname|syria|tajikistan|tanzania|togo|trinidad|tunisia|turkmenistan|uganda|uruguay|uzbekistan|venezuela|"
+    r"yemen|zambia|zimbabwe|heredia|canary wharf|tianjin|san jos[eé],?\s*costa|"
     r"london|manchester|edinburgh|glasgow|leeds|bristol|belfast|dublin|cork|paris|lyon|berlin|munich|frankfurt|"
     r"hamburg|amsterdam|rotterdam|eindhoven|brussels|zurich|geneva|basel|vienna|toronto|vancouver|montr\S*al|"
     r"ottawa|calgary|edmonton|waterloo|kitchener|halifax|mississauga|bangalore|bengaluru|hyderabad|mumbai|pune|"
@@ -177,15 +237,20 @@ _NON_US = re.compile(
 _CA_PROVINCE = re.compile(r",\s*(ON|BC|QC|AB|MB|SK|NS|NB|NL|PE|YT|NT|NU)\b")
 
 
+BARE_REMOTE = re.compile(r"^\s*(?:fully\s+|100%\s+)?remote(?:\s*[-(,]?\s*(?:anywhere|flexible|first)\)?)?\s*$", re.I)
+
+
 def classify_location(loc: str) -> str:
     """'us' (certain), 'non_us' (certain), or 'unknown'. Explicit U.S. markers win over foreign city names
     (Paris, TX); foreign countries win over 'remote' (Remote in Canada)."""
     s = loc or ""
-    if _US_EXPLICIT.search(s) or _US_STATE.search(s):
+    if _US_EXPLICIT.search(s) or _US_STATE_AFTER_COMMA.search(s):
         return "us"
+    # A country or foreign city beats a bare two-letter code: "DE - Frankfurt, Germany" is not Delaware
+    # (Visa, 2026-12-01). A state after a comma still wins ("Paris, TX", "Jordan, MN").
     if _NON_US.search(s) or _CA_PROVINCE.search(s):
         return "non_us"
-    if _US_HINT.search(s):
+    if _US_STATE.search(s) or _US_HINT.search(s):
         return "us"
     return "unknown"
 
@@ -237,10 +302,35 @@ def parse_grad_window(text: str) -> tuple[tuple[int, int] | None, tuple[int, int
     return None
 
 
+# A clearance needed on day one means U.S. citizenship (CACI RF, 2026-12-02: "Minimum Clearance Required to Start:
+# TS/SCI with Polygraph"); "able to obtain" a clearance stays in, as before.
+CLEARANCE_TO_START = re.compile(
+    r"clearance required to start:\s*(?!none\b|n/?a\b)(ts|top secret|secret|ts/sci|confidential)"
+    r"|(?<!may )(must (currently )?(hold|have|possess)|requires?)\s+(an?\s+)?(active|current)\s+(ts/sci|top secret|secret)\s+(security\s+)?clearance",
+    re.I)
+# DoD SkillBridge roles are for transitioning service members only (Amentum, 2026-12-02)
+SKILLBRIDGE = re.compile(r"\bskill\s?bridge\b", re.I)
+
+
 def screen_jd(job: Any, jd_text: str, cfg: Config, today: date | None = None) -> ScreenResult:
     res = ScreenResult()
     text = jd_text or ""
     sp = (getattr(job, "sponsorship", "") or "")
+    if SKILLBRIDGE.search(getattr(job, "title", "") or "") or re.search(r"skill\s?bridge (role|program|fellowship)[^.]{0,80}(service members|military)", text, re.I):
+        return res.out("skillbridge_military_only")
+    clr = CLEARANCE_TO_START.search(text)
+    if clr:
+        return res.out("clearance_required_to_start", snippet=_context(text, clr))
+    # the posting's own heading can name the PhD the list's title dropped (Meta 2026-12-16: "Research Scientist
+    # Intern, Machine Learning for Robust 3D Perception (PhD)" listed without "(PhD)")
+    title = getattr(job, "title", "") or ""
+    words = [w for w in re.findall(r"[a-z0-9]+", title.lower()) if len(w) > 2][:3]
+    if words:
+        for line in text[:1500].splitlines():
+            ll = line.lower()
+            if len(line) <= 160 and all(w in ll for w in words) and PHD_TITLE.search(line) and not UNDERGRAD_OK.search(line) \
+                    and not UNDERGRAD_OK.search(text):
+                return res.out("phd_only_title", title=line.strip()[:160])
 
     hard = CITIZEN_HARD.search(text)
     if hard:
@@ -259,6 +349,18 @@ def screen_jd(job: Any, jd_text: str, cfg: Config, today: date | None = None) ->
     it = ITAR.search(text)
     if it:
         res.flag("itar_us_person", snippet=_context(text, it))
+
+    phd = PHD_REQUIRED.search(text)
+    if phd:
+        before = text[max(0, phd.start() - 300): phd.start()]
+        pref = [m.end() for m in PREFERRED.finditer(before)]
+        reqd = [m.end() for m in REQUIRED.finditer(before)]
+        only_preferred = (bool(pref) and (not reqd or max(pref) > max(reqd))) or bool(re.match(
+            r"[^.;]{0,40}\b(is|are)\s+(preferred|a plus|desired)", text[phd.end():], re.I))
+        if UNDERGRAD_OK.search(text) or only_preferred:
+            res.flag("jd_mentions_phd", snippet=_context(text, phd))
+        else:
+            return res.out("jd_phd_only", snippet=_context(text, phd))
 
     grad_cfg = cfg.screen.applicant.graduation  # "2028-05"
     gy, gm = int(grad_cfg[:4]), int(grad_cfg[5:7])

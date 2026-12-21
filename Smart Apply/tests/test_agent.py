@@ -107,13 +107,13 @@ def test_transcription_slips_are_flagged():
     assert atoms["address.street2"] == "Apt 101" and atoms["first_name"] == "Alex" and "never_claim" not in atoms
     acts = [{"action": "fill", "intended": "Apt 110"}, {"action": "fill", "intended": "Apt 101"},
             {"action": "fill", "intended": "100 Example Street"}, {"action": "fill", "intended": "Springfield"},
-            {"action": "fill", "intended": "Rockets are cool"}, {"action": "fill", "intended": "+1-555-010-0142"},
+            {"action": "fill", "intended": "Rockets are cool"}, {"action": "fill", "intended": "+1-407-555-0142"},
             {"action": "fill", "intended": "407-555-0124"}, {"action": "click", "intended": None},
             {"action": "fill", "intended": "Decline to Self Identify"}]     # case/hyphen only: not a slip
     prof.eeo.gender = "Decline to self-identify"
     atoms = profile_atoms(prof)
     slips = suspicious_fills(acts, atoms)
-    assert [(t, e) for t, _k, e in slips] == [("Apt 110", "Apt 101"), ("407-555-0124", "555-010-0142")] or            [(t, e) for t, _k, e in slips][:1] == [("Apt 110", "Apt 101")]
+    assert [(t, e) for t, _k, e in slips] == [("Apt 110", "Apt 101"), ("407-555-0124", "407-555-0142")] or            [(t, e) for t, _k, e in slips][:1] == [("Apt 110", "Apt 101")]
 
 
 def test_mcp_config_shape(cfg, tmp_path: Path):
@@ -216,7 +216,7 @@ def test_mcp_server_fills_fixture_and_never_submits(chrome, fixture_server, tmp_
         return got
 
     got = asyncio.run(drive())
-    assert got["tools"] == sorted(["page_info", "snapshot", "fill", "fill_many", "fill_profile", "fill_password", "select", "check",
+    assert got["tools"] == sorted(["page_info", "snapshot", "fill", "fill_many", "fill_profile", "fill_password", "select", "options", "check",
                                    "click", "upload", "open_application_form", "navigate", "wait", "read_verification_mail", "report"])
     assert got["profile_fill"].startswith("filled") and "Alex" in got["profile_fill"] and "unknown profile field" in got["profile_bad"]
     assert "guard_armed: True" in got["info0"] and 'button "Apply now"' in got["snap0"] and "First name" not in got["snap0"]
@@ -334,7 +334,9 @@ def test_agent_adapter_flow_with_fake_claude(chrome, fixture_server, tmp_project
     assert "--strict-mcp-config" in argv and argv[argv.index("--tools") + 1] == "" and "mcp__smartapply" in argv[argv.index("--allowedTools") + 1]
     assert "Bash" in argv[argv.index("--disallowedTools") + 1] and argv[argv.index("--setting-sources") + 1] == ""
     assert "deny_all_but_mcp.py" in argv[argv.index("--settings") + 1] and argv[argv.index("--permission-mode") + 1] == "dontAsk"
-    assert db.cost_totals(conn)["total_usd"] > 0 and db.cost_totals(conn)["runs"] == 1
+    # one agent run (the answer check after the fill, audit.audit_fill, records its own row)
+    assert db.cost_totals(conn)["total_usd"] > 0
+    assert sum(r["n"] for r in db.cost_totals(conn)["per_purpose"] if r["purpose"] == "agent") == 1
     assert fixture_server.hits("/apply") == 0
     with sync_playwright() as pw:
         b = chrome.attach(pw)
@@ -355,3 +357,247 @@ def test_agent_adapter_flow_with_fake_claude(chrome, fixture_server, tmp_project
             page.close()
         b.close()
     conn.close()
+
+
+@pytest.mark.usefixtures("chrome")
+def test_eightfold_hidden_upload_and_drawn_checkboxes(chrome, fixture_server, tmp_path: Path):
+    """PayPal (Eightfold, 2026-11-10): the resume input is display:none behind a "Select file" button, and the race
+    checkboxes are opacity-0 inputs under drawn boxes. The agent could reach neither."""
+    from smartapply.browser.mcp_server import SNAPSHOT_JS
+    pdf = tmp_path / "Resume.pdf"
+    pdf.write_bytes(b"%PDF-1.4\n%%EOF\n")
+    with sync_playwright() as pw:
+        b = chrome.attach(pw)
+        page, tid = chrome.open_background_tab(b, fixture_server.url("agent.html"))
+        page.wait_for_load_state("domcontentloaded")
+        page.evaluate("""() => {
+            const d = document.createElement('div');
+            d.innerHTML = `<div id="ef"><div><button type="button" id="pick" aria-label="Select file - Upload resume">Select file</button>
+              <input type="file" id="hiddenResume" style="display:none"></div>
+              <div role="group"><div style="position:relative"><input type="checkbox" id="race-asian" aria-label="Asian"
+                 style="position:absolute;opacity:0;width:18px;height:18px"><label for="race-asian"><span>Asian</span></label></div></div></div>`;
+            document.body.prepend(d);
+        }""")
+        d = page.evaluate(SNAPSHOT_JS, {"scope": "#ef", "max": 50})
+        assert "Asian" in json.dumps(d)
+        act = Actions(page, ats="_fixture", upload_dir=tmp_path)
+        assert act.upload(page.locator("#pick"), pdf) == "Resume.pdf"
+        assert page.evaluate("document.getElementById('hiddenResume').files[0].name") == "Resume.pdf"
+        assert act.set_checked(page.locator("#race-asian"), True) is True
+        page.close()
+        b.close()
+
+
+@pytest.mark.usefixtures("chrome")
+def test_refill_clears_only_text_an_earlier_fill_typed(chrome, fixture_server, tmp_path: Path):
+    """NYT / Zoox / Akuna refills (2026-11-10) kept the wrong text the old rules had typed. A box whose answer is now
+    blank is cleared only when it still holds a value of ours; anything else is Alex's and stays."""
+    from types import SimpleNamespace
+    from smartapply.adapters.base import Adapter
+    from smartapply.models import Question
+    (tmp_path / Adapter.TYPED_FILE).write_text(json.dumps({"pw": ["https://github.com/alexdoe-dev"], "mine": ["Yes"]}), encoding="utf-8")
+    with sync_playwright() as pw:
+        b = chrome.attach(pw)
+        page, tid = chrome.open_background_tab(b, fixture_server.url("agent.html"))
+        page.wait_for_load_state("domcontentloaded")
+        page.evaluate("""() => { const d = document.createElement('div');
+            d.innerHTML = '<input id="pw" value="https://github.com/alexdoe-dev"><textarea id="mine">Canada, since birth</textarea>';
+            document.body.prepend(d); }""")
+        ad = Adapter(None, None, SimpleNamespace(workdir=tmp_path), seed_from_assets(None), page, Actions(page, ats="_fixture"))
+        assert ad.clear_stale_text(Question("pw", "Portfolio Password", "text"), page.locator("#pw")) is True
+        assert page.locator("#pw").input_value() == ""
+        assert ad.clear_stale_text(Question("mine", "Export Control", "textarea"), page.locator("#mine")) is False
+        assert page.locator("#mine").input_value() == "Canada, since birth"
+        ad.record("application", Question("t", "Note", "text"), "t", "hello", "hello", "filled")
+        ad.save_typed()
+        assert json.loads((tmp_path / Adapter.TYPED_FILE).read_text(encoding="utf-8"))["t"] == ["hello"]
+        page.close()
+        b.close()
+
+
+# ---------------------------------------------------------------- 2026-11 fixes (Oracle HCM refills, policy, options)
+
+def test_final_step_with_only_signature_and_submit_left_is_ready(tmp_path: Path):
+    """Amex (8 runs) and DTCC (5): a run that stopped on the final page with only the e-signature and Submit left was
+    needs_human, so every refill ran the whole agent again."""
+    app = Application(id=1, job_id=1, company="A", title="T", url="https://x.example/job", ats="oracle_hcm", ats_id=None,
+                      ats_params={}, role_folder=tmp_path, slug="a", workdir=tmp_path, state=AppState.FILLING)
+    rp = tmp_path / "agent_report.json"
+    rp.write_text(json.dumps({"url": "https://x.example/apply/review", "final_page": True, "actions": [],
+                              "guard": {"aborted": [], "dom_blocked": 0}}), encoding="utf-8")
+    left = [{"label": "E-Signature (type your full name)", "why": "signatures are left for Alex"},
+            {"label": "Submit", "why": "never submitted by Smart Apply"}]
+    out = {"status": "needs_human", "reason": "unanswered_required", "stopped_at": "final page: e-signature and Submit",
+           "filled": [], "left_for_human": left, "notes": []}
+    rep = AgentAdapter.build_report(app, _res(structured_output=out), rp)
+    assert rep.status == "ready_for_review" and "sign + submit" in rep.notes
+    assert "final step reached at https://x.example/apply/review" in rep.notes
+    # anything else left keeps it his
+    out2 = dict(out, left_for_human=left + [{"label": "Are you willing to relocate?", "why": "knock-out"}])
+    assert AgentAdapter.build_report(app, _res(structured_output=out2), rp).status == "needs_human"
+    # not on the final step: still his
+    rp.write_text(json.dumps({"url": "https://x.example/apply/2", "final_page": False, "actions": []}), encoding="utf-8")
+    rep3 = AgentAdapter.build_report(app, _res(structured_output=dict(out, stopped_at="step 2 of 4")), rp)
+    assert rep3.status == "needs_human" and not any(n.startswith("final step reached") for n in rep3.notes)
+
+
+def test_refill_keeps_a_run_that_reached_the_final_step(cfg, tmp_path: Path):
+    from smartapply.adapters.agent import FINAL_NOTE
+    app = Application(id=1, job_id=1, company="A", title="T", url="https://x.example/job", ats="oracle_hcm", ats_id=None,
+                      ats_params={}, role_folder=tmp_path, slug="a", workdir=tmp_path, state=AppState.DRAFTED)
+    url = "https://x.example/apply/review"
+    (tmp_path / "fill_report.json").write_text(json.dumps({
+        "status": "ready_for_review", "reason": None, "pages_completed": 0,
+        "fields": [{"page": "agent", "name": "E-Signature", "label": "E-Signature", "intended": None, "observed": None,
+                    "status": "left_for_human", "note": "his"}],
+        "notes": ["sign + submit", FINAL_NOTE + url]}), encoding="utf-8")
+    kept = AgentAdapter.kept_final_report(cfg, app, "TID", tab_url=url + "#x")
+    assert kept is not None and kept.status == "ready_for_review" and kept.fields[0].name == "E-Signature"
+    assert any(n.startswith("kept the last agent run") for n in kept.notes)
+    assert AgentAdapter.kept_final_report(cfg, app, "TID", tab_url="https://x.example/apply/section/1") is None
+    assert AgentAdapter.kept_final_report(cfg, app, "TID", tab_url="") is None          # the tab is gone
+    (tmp_path / "fill_report.json").write_text(json.dumps({"status": "needs_human", "fields": [], "notes": []}), encoding="utf-8")
+    assert AgentAdapter.kept_final_report(cfg, app, "TID", tab_url=url) is None
+
+
+def test_prompt_carries_policy_flags_and_full_name(cfg, conn, tmp_path: Path):
+    from types import SimpleNamespace
+    from smartapply.adapters.agent import build_prompt, policy_flags, profile_atoms
+    role = tmp_path / "role"
+    role.mkdir()
+    (role / "meta.json").write_text(json.dumps({"slug": "acme"}), encoding="utf-8")
+    (role / "experience_descriptions_acme.md").write_text(
+        "## Acme Labs\nForm fields: Acme Labs | SWE Intern | Austin, TX | Feb. 2026 | Jun. 2026\n", encoding="utf-8")
+    app = Application(id=1, job_id=1, company="A", title="T", url="https://x.example/job", ats="oracle_hcm", ats_id=None,
+                      ats_params={}, role_folder=role, slug="acme", workdir=tmp_path, state=AppState.DRAFTED)
+    prof = seed_from_assets(None)
+    packet = AnswerPacket(answers={}, unanswered_required=[])
+    # before the profile has a policy section, every flag reads undecided
+    assert policy_flags(SimpleNamespace()) == {k: None for k in ("consent_data_processing", "certify_true", "knockouts_from_profile",
+                                                                 "previously_applied_from_records", "e_signature", "agree_terms_arbitration")}
+    off = build_prompt(cfg, conn, app, prof, [], packet)
+    assert "# POLICY" in off and "E-signature policy is OFF" in off and "# TODAY" in off
+    if hasattr(prof, "policy"):
+        prof.policy.e_signature = True
+        on = build_prompt(cfg, conn, app, prof, [], packet)
+        assert "E-signature policy is ON" in on and '"e_signature": true' in on
+    assert profile_atoms(prof)["full_name"] == f"{prof.first_name} {prof.last_name}"
+
+
+def test_veteran_option_match_ignores_a_leading_i_am():
+    from smartapply.browser.mcp_server import _match_option
+    c = [(x, x) for x in ["Protected Veteran", "Not a Protected Veteran", "I don't wish to answer"]]
+    assert _match_option(c, "I am not a protected veteran") == "Not a Protected Veteran"
+    assert _match_option(c, "I am a protected veteran") == "Protected Veteran"
+    assert _match_option(c, "I'm not a protected veteran.") == "Not a Protected Veteran"
+
+
+@pytest.mark.usefixtures("chrome")
+def test_options_tool_and_veteran_select_over_mcp(chrome, fixture_server, tmp_path: Path):
+    """options(ref) lists a native or custom list without choosing (the agent probed with select('XXXINVALIDXXX')),
+    and select matches "I am not a protected veteran" to "Not a Protected Veteran" on both kinds."""
+    from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
+    from smartapply.config import load_config
+
+    cfg_path = _server_cfg_path(chrome, tmp_path)
+    cfg = load_config(cfg_path)
+    with sync_playwright() as pw:
+        b = chrome.attach(pw)
+        page, tid = chrome.open_background_tab(b, fixture_server.url("agent_options.html"))
+        page.wait_for_load_state("domcontentloaded")
+        b.close()
+    workdir = tmp_path / "app"
+    workdir.mkdir()
+    app = Application(id=1, job_id=1, company="Acme", title="SWE", url=fixture_server.url("agent_options.html"), ats="_fixture",
+                      ats_id=None, ats_params={}, role_folder=workdir, slug="acme", workdir=workdir, state=AppState.DRAFTED)
+    conf = mcp_config(cfg, app, tid)["mcpServers"]["smartapply"]
+    conf["env"]["SMARTAPPLY_CONFIG"] = str(cfg_path)
+    env = dict(os.environ)
+    env.update(conf["env"])
+
+    async def drive() -> dict:
+        got: dict = {}
+        async with stdio_client(StdioServerParameters(command=conf["command"], args=conf["args"], env=env)) as (r, w):
+            async with ClientSession(r, w) as s:
+                await s.initialize()
+                refs = _refs(_text(await s.call_tool("snapshot", {})))
+                got["native_opts"] = _text(await s.call_tool("options", {"ref": refs["Veteran status"]}))
+                got["custom_opts"] = _text(await s.call_tool("options", {"ref": refs["Veteran status (list)"]}))
+                got["custom_after"] = _text(await s.call_tool("snapshot", {}))
+                got["native"] = _text(await s.call_tool("select", {"ref": refs["Veteran status"], "option": "I am not a protected veteran"}))
+                got["custom"] = _text(await s.call_tool("select", {"ref": refs["Veteran status (list)"], "option": "I am not a protected veteran"}))
+        return got
+
+    got = asyncio.run(drive())
+    assert '"Not a Protected Veteran"' in got["native_opts"] and '"Select..."' in got["native_opts"]
+    assert '"Protected Veteran"' in got["custom_opts"] and '"Not a Protected Veteran"' in got["custom_opts"], got["custom_opts"]
+    assert 'selected "Not a Protected Veteran"' in got["native"], got["native"]
+    assert got["custom"].startswith("picked option"), got["custom"]
+    with sync_playwright() as pw:
+        b = chrome.attach(pw)
+        page = chrome.page_for_target(b, tid)
+        assert page.evaluate("() => document.getElementById('vet2').value") == "Not a Protected Veteran"
+        page.close()
+        b.close()
+
+
+@pytest.mark.usefixtures("chrome")
+def test_snapshot_separates_badges_widgets_and_challenges(chrome, fixture_server):
+    """Verition and Match Group (2026-11-10): the agent stopped at a reCAPTCHA badge / checkbox before filling
+    anything. A badge is ignored, a checkbox widget is filled around, only a challenge blocks."""
+    from smartapply.browser.mcp_server import SNAPSHOT_JS, format_snapshot
+    add = """([src, w, h]) => { const f = document.createElement('iframe'); f.src = src; f.style.width = w + 'px';
+             f.style.height = h + 'px'; document.body.appendChild(f); }"""
+    with sync_playwright() as pw:
+        b = chrome.attach(pw)
+        page, tid = chrome.open_background_tab(b, fixture_server.url("agent.html"))
+        page.wait_for_load_state("domcontentloaded")
+        page.evaluate("""() => { for (const n of ['a', 'b']) { const i = document.createElement('input');
+                         i.name = n; document.body.prepend(i); } }""")          # a form with fields
+        page.evaluate(add, ["nothing.html?recaptcha/api2/anchor&size=invisible", 256, 60])
+        assert page.evaluate(SNAPSHOT_JS, {"scope": "", "max": 300})["captcha"] == ""
+        page.evaluate(add, ["nothing.html?recaptcha/api2/anchor&size=normal", 304, 78])
+        d = page.evaluate(SNAPSHOT_JS, {"scope": "", "max": 300})
+        assert d["captcha"] and not d["captchaBlocking"]
+        assert any(l.startswith("CAPTCHA_WIDGET:") for l in format_snapshot(d).splitlines())
+        page.evaluate(add, ["nothing.html?recaptcha/api2/bframe", 400, 580])
+        d = page.evaluate(SNAPSHOT_JS, {"scope": "", "max": 300})
+        assert d["captchaBlocking"] and any(l.startswith("CAPTCHA_PRESENT:") for l in format_snapshot(d).splitlines())
+        page.close()
+        b.close()
+
+
+def test_one_page_oracle_form_with_only_submit_left_goes_to_the_gate(tmp_path: Path):
+    """2026-12-16: Staples, Tiffany, onsemi, Micron... 33 Oracle HCM / Eightfold forms were filled and sat as
+    unanswered_required, because their one page says "step 1 of 4" and the server never saw a review page."""
+    app = Application(id=1, job_id=1, company="A", title="T", url="https://x.example/job", ats="oracle_hcm", ats_id=None,
+                      ats_params={}, role_folder=tmp_path, slug="a", workdir=tmp_path, state=AppState.FILLING)
+    rp = tmp_path / "agent_report.json"
+    rp.write_text(json.dumps({"url": "https://x.example/apply/section/1", "final_page": False, "actions": [],
+                              "guard": {"aborted": [], "dom_blocked": 0}}), encoding="utf-8")
+    base = {"status": "needs_human", "reason": "Step 1 of 4 is fully completed, but advancing requires SUBMIT",
+            "stopped_at": "Application step 1 of 4; only the SUBMIT button remains", "filled": [], "notes": []}
+    only_submit = dict(base, left_for_human=[{"label": "Submit (step 1 of 4)", "why": "refused by design"}])
+    rep = AgentAdapter.build_report(app, _res(structured_output=only_submit), rp)
+    assert rep.status == "ready_for_review"
+    assert "final step reached at https://x.example/apply/section/1" in rep.notes
+    signed = dict(base, left_for_human=[
+        {"label": "E-Signature", "why": "Pre-filled with full legal name per e_signature policy ON"},
+        {"label": "Submit", "why": "Final submission is always left to Alex."}])
+    assert AgentAdapter.build_report(app, _res(structured_output=signed), rp).status == "ready_for_review"
+    optional = dict(base, left_for_human=[
+        {"label": "Ethnicity (EEO)", "why": "no South Asian option; left unselected (field is optional, not marked required)"},
+        {"label": "Submit application", "why": "Agent never submits"}])
+    assert AgentAdapter.build_report(app, _res(structured_output=optional), rp).status == "ready_for_review"
+    # an unsigned signature, a real question or a sign-in keep it needs_human
+    unsigned = dict(base, left_for_human=[{"label": "E-Signature", "why": "signatures are left for Alex"}])
+    assert AgentAdapter.build_report(app, _res(structured_output=unsigned), rp).status == "needs_human"
+    knock = dict(base, left_for_human=[{"label": "Willing to relocate?", "why": "knock-out"}])
+    assert AgentAdapter.build_report(app, _res(structured_output=knock), rp).status == "needs_human"
+    login = dict(base, left_for_human=[{"label": "Sign in to submit", "why": "account needed"}])
+    assert AgentAdapter.build_report(app, _res(structured_output=login), rp).status == "needs_human"
+    assert AgentAdapter.build_report(app, _res(structured_output=dict(only_submit, reason="captcha")), rp).status == "needs_human"
+    # other ATSs keep the old rule (a multi-step form's "Submit" may only advance)
+    app.ats = "icims"
+    assert AgentAdapter.build_report(app, _res(structured_output=only_submit), rp).status == "needs_human"

@@ -25,7 +25,7 @@ TRANSITIONS: dict[JobState, set[JobState]] = {
     S.IGNORED: {S.APPROVED},
     S.SCREENED_OUT: {S.APPROVED, S.NEW},  # NEW: rescreened in after a rule change
     S.APPROVED: {S.JD_READY, S.NEEDS_JD, S.SCREENED_OUT},
-    S.NEEDS_JD: {S.JD_READY},
+    S.NEEDS_JD: {S.JD_READY, S.SCREENED_OUT},  # SCREENED_OUT: a retried JD fails the screen (upkeep)
     S.JD_READY: {S.IDEAMAKER_RUNNING, S.TAILORING},
     S.TAILORING: {S.DONE, S.FAILED, S.JD_READY},  # JD_READY: recovered after a restart
     S.IDEAMAKER_RUNNING: {S.IDEAMAKER_DONE, S.FAILED, S.JD_READY},

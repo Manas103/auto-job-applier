@@ -93,6 +93,13 @@ def write_packet(cfg: Config, app: Application, profile: Profile, reason: str) -
     d.mkdir(parents=True, exist_ok=True)
     copied: list[str] = []
     resume = app.workdir / profile.resume_filename
+    # the packet is what Alex uploads himself: give him a readable resume (2026-11-12)
+    from . import resume_fix
+    from .intake import ensure_clean_resume
+    try:
+        ensure_clean_resume(cfg, app, profile.resume_filename)
+    except (resume_fix.BrokenResume, OSError) as e:
+        reason = f"{reason}; resume still has unreadable fonts ({str(e)[:120]})"
     if resume.exists():
         shutil.copy2(resume, d / profile.resume_filename)
         copied.append(profile.resume_filename)

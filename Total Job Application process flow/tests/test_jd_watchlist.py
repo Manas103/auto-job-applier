@@ -163,3 +163,52 @@ def test_poll_entry_filters_titles_and_records_errors(monkeypatch, cfg, conn, fi
     assert wl.poll_entry(conn, cfg, dbmod.watchlist_by_id(conn, wid)) == []
     e = dbmod.watchlist_by_id(conn, wid)
     assert e.consecutive_failures == 1 and "500" in e.last_error
+
+
+def test_poll_interval_by_ats_and_429_is_not_a_board_failure(monkeypatch, cfg, conn):
+    now = datetime.now(timezone.utc)
+    gh = dbmod.watchlist_insert(conn, company="G", ats="greenhouse", board="g", added_by="auto", poll_minutes=60)
+    dbmod.watchlist_update(conn, gh, last_polled_at=(now - timedelta(minutes=16)).isoformat())
+    assert wl.due_entries(conn, now, cfg=cfg) == []  # unscored company: API boards every 30 min (2026-12-15)
+    dbmod.watchlist_update(conn, gh, last_polled_at=(now - timedelta(minutes=31)).isoformat())
+    assert [e.id for e in wl.due_entries(conn, now, cfg=cfg)] == [gh]
+    assert wl.due_entries(conn, now) == []  # without cfg the row's 60 min still applies
+
+    def throttled(url, **kw):
+        raise HttpError(url, 429, "HTTP 429")
+
+    monkeypatch.setattr(greenhouse, "_http_get", throttled)
+    wl.poll_entry(conn, cfg, dbmod.watchlist_by_id(conn, gh))
+    e = dbmod.watchlist_by_id(conn, gh)
+    assert e.consecutive_failures == 0 and "429" in e.last_error
+
+
+def test_workday_pacer_spaces_calls_and_retries_429(monkeypatch):
+    from pipeline.sources import workday
+    calls, sleeps = [], []
+    clock = [1000.0]
+    monkeypatch.setattr(workday, "_clock", lambda: clock[0])
+
+    def sleep(s):
+        sleeps.append(s)
+        clock[0] += s
+
+    monkeypatch.setattr(workday, "_sleep", sleep)
+    monkeypatch.setattr(workday, "_hosts", {})
+
+    def post(url, body, **kw):
+        calls.append(url)
+        if len(calls) == 1:
+            raise HttpError(url, 429, "HTTP 429")
+        return b'{"jobPostings": [{"title": "SWE Intern", "externalPath": "/job/x_R1"}], "total": 1}'
+
+    monkeypatch.setattr(workday, "_http_post_json", post)
+    out = workday.list_jobs("a.wd1.myworkdayjobs.com", "a", "ext", min_gap_s=5, retry_waits=(20,))
+    assert len(out) == 1 and len(calls) == 2 and 20 in sleeps
+
+    def always(url, body, **kw):
+        raise HttpError(url, 429, "HTTP 429")
+
+    monkeypatch.setattr(workday, "_http_post_json", always)
+    with pytest.raises(HttpError):
+        workday.list_jobs("a.wd1.myworkdayjobs.com", "a", "ext", min_gap_s=0, retry_waits=(1, 1))

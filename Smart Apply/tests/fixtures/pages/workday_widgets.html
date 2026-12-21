@@ -1,0 +1,120 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Fixture: Workday widgets</title>
+<style>
+  .hidden { display: none; }
+  [role=listbox] { border: 1px solid #999; }
+</style></head>
+<body>
+<!-- One Workday widget per section, shown by the URL hash (#race, #cc305, #prompt, #dropdown, #signedout, #closed).
+     Each reproduces a failure measured on live tenants in 2026-11. -->
+<h2 data-automation-id="jobTitleHeading">Software Engineer Intern</h2>
+
+<!-- race/ethnicity rendered as a checkbox group (4 apps hit "unexpected control checkbox") -->
+<div class="sec" id="sec-race">
+  <div data-automation-id="formField-ethnicityMulti"><label>Please select your race/ethnicity.*</label>
+    <div role="group">
+      <input type="checkbox" id="r1"><label for="r1">American Indian or Alaska Native</label>
+      <input type="checkbox" id="r2"><label for="r2">East Asian</label>
+      <input type="checkbox" id="r3"><label for="r3">Asian</label>
+      <input type="checkbox" id="r4"><label for="r4">Black or African American</label>
+      <input type="checkbox" id="r5"><label for="r5">White</label>
+    </div></div>
+</div>
+
+<!-- CC-305: the status group renders late, and its framework state follows clicks on the labels only, so a box
+     ticked on the input itself shows as checked while the form still says "Please check one of the boxes" -->
+<div class="sec" id="sec-cc305">
+  <div data-automation-id="formField-cc305Name"><label for="cc_name">Name*</label><input type="text" id="cc_name"></div>
+  <div data-automation-id="formField-cc305Date"><label for="cc_date">Date*</label><input type="text" id="cc_date"></div>
+  <div id="cc_slot"></div>
+</div>
+
+<!-- a search prompt whose result list opens in a portal outside the wrapper, with a "Search Results" header row,
+     while another field's picked pill is a promptOption too -->
+<div class="sec" id="sec-prompt">
+  <div data-automation-id="formField-skills"><label>Skills</label>
+    <ul data-automation-id="selectedItemList"><li data-automation-id="selectedItem"><div data-automation-id="promptOption">State University Health</div></li></ul></div>
+  <div data-automation-id="formField-school"><label>School or University*</label>
+    <div data-automation-id="multiSelectContainer"><div data-automation-id="multiselectInputContainer">
+      <input placeholder="Search" enterkeyhint="search" id="school_in"></div>
+      <ul data-automation-id="selectedItemList" id="school_sel"></ul></div></div>
+</div>
+
+<!-- a dropdown whose first option click is lost (the button still reads "Select One") -->
+<div class="sec" id="sec-dropdown">
+  <div data-automation-id="formField-flaky"><label>Are you legally authorized to work?*</label>
+    <button aria-haspopup="listbox" type="button" id="flaky" data-lost="1">Select One</button></div>
+</div>
+
+<!-- signed out on /applyManually: nothing but the header's Sign In button -->
+<div class="sec" id="sec-signedout">
+  <button type="button" data-automation-id="utilityButtonSignIn" id="utilSignIn">Sign In</button>
+  <div id="auth_slot"></div>
+</div>
+
+<!-- a closed posting -->
+<div class="sec" id="sec-closed">
+  <button type="button" data-automation-id="utilityButtonSignIn">Sign In</button>
+  <p>This job posting is no longer accepting applications.</p>
+</div>
+
+<div id="portal"></div>
+<div id="lbhost"></div>
+<pre id="log"></pre>
+
+<script>
+  const sec = location.hash.slice(1);
+  document.querySelectorAll('.sec').forEach(s => s.classList.toggle('hidden', s.id !== 'sec-' + sec));
+  const log = (t) => { document.getElementById('log').textContent += t + '\n'; };
+  window.reg = {};
+
+  // ---- CC-305 group, rendered one second after the page
+  if (sec === 'cc305') setTimeout(() => {
+    document.getElementById('cc_slot').innerHTML = `<div data-automation-id="formField-disabilityStatus">
+      <label>Please check one of the boxes below:*</label><div role="group">
+      <input type="checkbox" id="d1"><label for="d1">Yes, I have a disability (or previously had a disability)</label>
+      <input type="checkbox" id="d2"><label for="d2">No, I do not have a disability and have not had one in the past</label>
+      <input type="checkbox" id="d3"><label for="d3">I do not want to answer</label></div></div>`;
+    document.querySelectorAll('#cc_slot label[for]').forEach(l => l.addEventListener('click', () => {
+      const id = l.getAttribute('for'); window.reg[id] = !window.reg[id]; log('registered:' + id + '=' + window.reg[id]); }));
+  }, 1000);
+
+  // ---- prompt: typing shows nothing; Enter lists results in the portal (header row first)
+  const schools = ['University of Central Illinois', 'State University', 'Illinois State University'];
+  document.getElementById('school_in').addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const q = e.target.value.toLowerCase();
+    const portal = document.getElementById('portal'); portal.innerHTML = '';
+    const pop = document.createElement('div'); portal.appendChild(pop);
+    ['Search Results'].concat(schools.filter(s => s.toLowerCase().includes(q.split(' ').pop()))).forEach(o => {
+      const d = document.createElement('div'); d.setAttribute('data-automation-id', 'promptOption'); d.textContent = o;
+      d.addEventListener('click', () => {
+        if (o === 'Search Results') return;
+        document.getElementById('school_sel').innerHTML = `<li data-automation-id="selectedItem">${o}</li>`;
+        portal.innerHTML = ''; e.target.value = ''; log('picked:' + o); });
+      pop.appendChild(d); });
+  });
+
+  // ---- dropdown: the first option click closes the list without selecting
+  document.getElementById('flaky').addEventListener('click', (e) => {
+    const b = e.currentTarget; const host = document.getElementById('lbhost'); host.innerHTML = '';
+    const lb = document.createElement('ul'); lb.setAttribute('role', 'listbox');
+    ['Select One', 'Yes', 'No'].forEach(o => { const li = document.createElement('li'); li.setAttribute('role', 'option'); li.textContent = o;
+      li.addEventListener('click', () => {
+        if (b.dataset.lost === '1') { b.dataset.lost = '0'; log('lost:' + o); } else { b.textContent = o; log('set:' + o); }
+        lb.remove(); });
+      lb.appendChild(li); });
+    host.appendChild(lb);
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') document.getElementById('lbhost').innerHTML = ''; });
+
+  // ---- signed out: the header button opens the sign-in dialog (built only then, like Workday)
+  document.getElementById('utilSignIn').addEventListener('click', () => {
+    document.getElementById('auth_slot').innerHTML = `<div data-automation-id="signInContent"><h3>Sign In</h3>
+      <input type="text" data-automation-id="email"><input type="password" data-automation-id="password">
+      <button type="button" data-automation-id="createAccountLink">Create Account</button></div>`;
+    log('signin-dialog');
+  });
+</script>
+</body></html>

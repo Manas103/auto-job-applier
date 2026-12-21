@@ -235,7 +235,23 @@ class Actions:
     def set_checked(self, locator: Locator, checked: bool, *, nth: int | None = None) -> bool:
         el = self._one(locator, nth)
         info = self.describe(el)
-        el.set_checked(checked)
+        try:
+            el.set_checked(checked, timeout=6000)
+        except Exception:  # noqa: BLE001
+            # a custom control whose <label> sits on top of the input intercepts the pointer (Amazon Jobs,
+            # 2026-12-02: "unclickable required radio group", 63 turns): click the input's own label, then the
+            # input itself through the DOM. Only checkbox/radio inputs, never a button or link.
+            if (info.type or "").lower() not in ("checkbox", "radio"):
+                raise
+            if bool(el.is_checked()) != checked:
+                lab = el.evaluate_handle("e => (e.labels && e.labels[0]) || null").as_element()
+                if lab is not None:
+                    try:
+                        lab.click(timeout=4000)
+                    except Exception:  # noqa: BLE001
+                        pass
+            if bool(el.is_checked()) != checked:
+                el.evaluate("e => e.click()")
         observed = bool(el.is_checked())
         self._record("check", info, "ok" if observed == checked else "mismatch", intended=checked, observed=observed)
         self._beat()
@@ -247,12 +263,56 @@ class Actions:
             raise Refused(f"upload refused: {path} is outside {self.upload_dir}")
         if not path.exists():
             raise FileNotFoundError(path)
+        # a resume with Type 3 fonts reads as "PyT orch" to an ATS (2026-11-12): never attach one
+        from ..resume_fix import has_broken_fonts, is_resume_file
+        if is_resume_file(path) and has_broken_fonts(path):
+            raise Refused(f"upload refused: {path.name} has unreadable (Type 3) fonts; rebuild it first")
         el = self._one(locator, nth)
         info = self.describe(el)
-        el.set_input_files(str(path))
+        if info.tag == "input" and (info.type or "").lower() == "file":
+            el.set_input_files(str(path))
+        else:
+            # Eightfold (PayPal, 2026-11-10): the visible "Select file" button hides a display:none input, and the agent
+            # can only name the button ("Node is not an HTMLInputElement" three times). Use the file input inside the
+            # button, its label's control, or the one in the nearest ancestor that holds exactly one; failing that, the
+            # file chooser the button opens (a plain click, still through the submit guard).
+            target = self._file_input_near(el)
+            if target is not None:
+                target.set_input_files(str(path))
+            else:
+                reason = self.refusal_reason(info)
+                if reason:
+                    self._record("upload", info, "refused", reason)
+                    raise Refused(f"upload refused: {reason}")
+                with self.page.expect_file_chooser(timeout=8000) as fc:
+                    el.click(timeout=10000)
+                fc.value.set_files(str(path))
         self._record("upload", info, "ok", intended=path.name)
         self._beat()
         return path.name
+
+    def _file_input_near(self, el: Locator) -> Locator | None:
+        """The input[type=file] that belongs to a custom upload button, or None."""
+        handle = el.evaluate_handle("""e => {
+            if (e.control && e.control.type === 'file') return e.control;
+            const inside = e.querySelectorAll('input[type=file]');
+            if (inside.length === 1) return inside[0];
+            for (let p = e.parentElement, i = 0; p && i < 6; p = p.parentElement, i++) {
+                const f = p.querySelectorAll('input[type=file]');
+                if (f.length === 1) return f[0];
+                if (f.length > 1) return null;
+            }
+            const all = document.querySelectorAll('input[type=file]');
+            return all.length === 1 ? all[0] : null;
+        }""")
+        node = handle.as_element()
+        if node is None:
+            return None
+        loc = self.page.locator("input[type=file]")
+        for i in range(loc.count()):
+            if loc.nth(i).evaluate("(a, b) => a === b", node):
+                return loc.nth(i)
+        return None
 
     def press_safe(self, locator: Locator, key: str) -> None:
         """Only navigation keys inside widgets. Enter and Space are never allowed (Lever submits on Enter)."""

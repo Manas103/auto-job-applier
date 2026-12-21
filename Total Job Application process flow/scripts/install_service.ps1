@@ -2,7 +2,8 @@
 # Run as the interactive user (toasts only display for the logged-on user).
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
-$py = (Get-Command pythonw).Source
+$py = "C:\Users\Alex\AppData\Local\Programs\Python\Python312\pythonw.exe"
+if (-not (Test-Path $py)) { $py = (Get-Command pythonw).Source }
 $taskName = "JobPipeline"
 
 # Resource guardrail: cap WSL2 so builds cannot starve Windows and Chrome (memory/disk thrash hung new

@@ -45,8 +45,10 @@ def _to_listing(board: str, job: dict) -> Listing:
     )
 
 
-def list_jobs(board: str, *, timeout: int = 60) -> list[Listing]:
-    raw = _http_get(BASE.format(board=board) + "?content=true", timeout=timeout,
+def list_jobs(board: str, *, timeout: int = 60, content: bool = True) -> list[Listing]:
+    """content=False is the light list (no descriptions; the watch threads poll it every few minutes and the JD
+    stage fetches the text of the new jobs only)."""
+    raw = _http_get(BASE.format(board=board) + ("?content=true" if content else ""), timeout=timeout,
                     headers={"Accept": "application/json"})
     data = json.loads(raw.decode("utf-8"))
     return [_to_listing(board, j) for j in data.get("jobs", []) if isinstance(j, dict)]

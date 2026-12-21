@@ -140,11 +140,11 @@ CREATE TABLE IF NOT EXISTS company_scores (
 def connect(db_path: Path | str) -> sqlite3.Connection:
     db_path = Path(db_path)
     db_path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(db_path), timeout=5.0, isolation_level=None, check_same_thread=False)
+    conn = sqlite3.connect(str(db_path), timeout=60.0, isolation_level=None, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA synchronous=NORMAL")
-    conn.execute("PRAGMA busy_timeout=5000")
+    conn.execute("PRAGMA busy_timeout=60000")  # a collector merge holds the write lock 10+ s (2026-11-16)
     conn.execute("PRAGMA foreign_keys=ON")
     return conn
 

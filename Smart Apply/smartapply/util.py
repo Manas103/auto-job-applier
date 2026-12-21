@@ -55,6 +55,10 @@ def write_json(path: Path, obj: Any) -> None:
     atomic_write(Path(path), json.dumps(obj, indent=2, ensure_ascii=False) + "\n")
 
 
+class InfraError(Exception):
+    """A failure of the machinery (Claude login, network), not of the application: health.py retries it."""
+
+
 class HttpError(Exception):
     def __init__(self, url: str, status: int | None, message: str):
         super().__init__(f"{message} ({url})")

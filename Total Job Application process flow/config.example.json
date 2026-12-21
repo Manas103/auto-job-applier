@@ -35,10 +35,59 @@
   },
   "watchlist": {
     "default_poll_minutes": 60,
-    "title_regex": "intern|co-?op",
+    "title_regex": "\\bintern(s|ship|ships)?\\b|\\bco-?op\\b|\\bapprentice(ship)?\\b",
     "workday_search_text": "intern",
-    "workday_max_pages": 5,
-    "auto_add_on_approve": true
+    "workday_max_pages": 50,
+    "auto_add_on_approve": true,
+    "poll_minutes_by_ats": {
+      "greenhouse": 15,
+      "lever": 15,
+      "ashby": 15,
+      "workday": 60
+    },
+    "workday_min_gap_s": 5,
+    "workday_retry_waits_s": [
+      20,
+      60
+    ],
+    "workday_per_tick": 40,
+    "watch_threads": true,
+    "api_tick_s": 30,
+    "fast_tiers": [
+      "S",
+      "A"
+    ],
+    "fast_poll_minutes_by_ats": {
+      "greenhouse": 5,
+      "lever": 5,
+      "ashby": 5,
+      "workday": 30
+    },
+    "auto_add_seen": true,
+    "auto_add_tiers": "all",
+    "poll_minutes_by_tier": {
+      "api": {
+        "S": 5,
+        "A": 5,
+        "B": 15,
+        "C": 15,
+        "D": 30,
+        "unscored": 30
+      },
+      "workday": {
+        "S": 20,
+        "A": 20,
+        "B": 60,
+        "C": 60,
+        "D": 60,
+        "unscored": 60
+      }
+    },
+    "api_workers": 8,
+    "workday_hosts_parallel": 16,
+    "_tier_note": "2026-12-15 (find and apply within an hour): every job with an ATS identity adds its board, any tier (auto_add_tiers all). poll_minutes_by_tier beats fast/by_ats. API boards on a pool of api_workers; Workday paced per host (one board per host per pass, hosts in parallel), every page up to workday_max_pages.",
+    "_fast_note": "Alex 2026-12-02: find postings as soon as they go up. watch_threads: boards polled outside the collector cycle (collector.WatchThread). fast_tiers poll every fast_poll_minutes_by_ats. auto_add_seen: any screened job at an S/A/B/C company adds its board.",
+    "_title_note": "2026-12-02: whole words only; 'intern|co-?op' matched Internal, International and Cooperation (a Staff+ Internal Tooling job was approved)."
   },
   "screen": {
     "categories": [
@@ -55,7 +104,7 @@
     "require_degree": "Bachelor's",
     "us_locations_only": true,
     "citizenship_required_out": true,
-    "exclude_title_regex": "\\b(new grad|full[- ]time|phd)\\b",
+    "exclude_title_regex": "\\b(new grad|full[- ]time)\\b",
     "fetch_jd_before_ping": true,
     "applicant": {
       "work_auth": "us_permanent_resident",
@@ -231,7 +280,8 @@
       "B": true,
       "C": true,
       "D": false
-    }
+    },
+    "_lanes_note": "Alex 2026-12-01: Library Apply for all tiers (was S/A full, B light, C/D archetype)."
   },
   "lite": {
     "model": "claude-opus-5",
@@ -254,7 +304,35 @@
     "project_cap_pct": 40,
     "daily_cap_pct": 6,
     "hard_cap_pct": 70,
-    "dollars_per_percent": 11.0,
+    "dollars_per_percent": 20.0,
     "_note": "Weekly Claude usage brake (the user, 2026-10-09). hard_cap_pct: no Claude calls once the week reaches it. project_cap_pct: full-lane stages wait once this project's share of the week reaches it. daily_cap_pct: the same, counted since local midnight, so the week is not spent in one day. dollars_per_percent converts the CLI's reported run cost into % of the week (measured about 11 to 14)."
+  },
+  "fresh": {
+    "enabled": false,
+    "max_age_days": 4,
+    "auto_tiers": [
+      "S",
+      "A",
+      "B",
+      "C",
+      "D"
+    ],
+    "capped_tiers": [],
+    "cap_exempt_tiers": [
+      "S",
+      "A"
+    ],
+    "stale_days": 14,
+    "stale_tiers": [
+      "B",
+      "C"
+    ],
+    "interval_min": 10,
+    "queue_boost": 1000,
+    "_note": "Alex 2026-11-15: apply within 4 days of posting. Every interval_min the serve loop approves fresh pinged S/A jobs (no cap check, full lane) and B jobs while the project/daily caps are open (light lane), newest first, and archives B/C pings older than stale_days to ignored (event ignored_stale, reversible). S/A stages skip project/daily caps, stop only at hard_cap_pct. Fresh jobs run ahead of the backlog in the worker queue and in Smart Apply. See pipeline/fresh.py.",
+    "_paused": "",
+    "approve_on_discovery": true,
+    "older_enabled": true,
+    "_low_priority_note": "Alex 2026-12-14/15: release order S > A > B > C > older still-open > D. Older never-applied postings (seeds S/A/B/C, others S/A/B, up to older_max_age_days) are confirmed still open, then approved two a cycle (approved_older, flag older_release); fresh D jobs (approved_d, flag d_release) only after that. Both only while no better job waits (fresh.waiting, reads Smart Apply's DB read-only) and the usage full gate is open; never cap-exempt."
   }
 }

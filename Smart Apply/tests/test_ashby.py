@@ -60,7 +60,7 @@ def _fixture_questions() -> list[Question]:
                   "None of the Above"], extra={"kind": "ValueSelect"}),
         Question("_systemfield_eeoc_gender", "Gender", "select", False, ["Male", "Female", "Decline to self-identify"], section="eeoc",
                  extra={"kind": "ValueSelect"}),
-        Question("_texting_consent", "Consent to receive text messages about your application", "select", False, ["Yes", "No"],
+        Question("_texting_consent", "Consent to receive text messages about your application", "select", True, ["Yes", "No"],
                  extra={"kind": "TextingConsent", "dom_optional": True}),
     ]
 
@@ -74,7 +74,7 @@ def test_adapter_fills_fixture_form(cfg, conn, pipeline, chrome, fixture_server)
     qs = _fixture_questions()
     packet = build_packet(cfg, conn, app, p, qs, use_claude=False)
     a = packet.answers
-    assert a["p1"].value == "5550100142" and a["auth"].value == "Yes"
+    assert a["p1"].value == "4075550142" and a["auth"].value == "Yes"
     assert a["itar"].value.startswith("A person lawfully admitted")   # permanent resident, from the profile
     assert a["onsite"].needs_human                                     # knock-out: on-site commitment is Alex's call
     assert "essay" in packet.unanswered_required
@@ -89,7 +89,7 @@ def test_adapter_fills_fixture_form(cfg, conn, pipeline, chrome, fixture_server)
         report = adapter.fill(qs, packet)
         by = {f.name: f for f in report.fields}
         assert by["_systemfield_name"].observed == "Alex Doe" and by["_systemfield_email"].observed == p.email
-        assert by["p1"].observed == "5550100142"
+        assert by["p1"].observed == "4075550142"
         assert by["_systemfield_location"].status == "filled" and by["_systemfield_location"].observed == "Springfield, Illinois, United States"
         assert by["_systemfield_resume"].status == "filled" and by["_systemfield_resume"].observed == p.resume_filename
         assert page.locator("#autofill-input").evaluate("e => e.files.length") == 0   # the autofill pane was never touched
@@ -98,10 +98,10 @@ def test_adapter_fills_fixture_form(cfg, conn, pipeline, chrome, fixture_server)
         assert by["auth"].observed == "Yes" and page.locator("#auth-r0").is_checked()
         assert by["itar"].observed.startswith("A person lawfully admitted") and page.locator("#itar-r1").is_checked()
         assert by["_systemfield_eeoc_gender"].observed == "Decline to self-identify"
-        assert by["_texting_consent"].observed == "Yes"     # found by label, answered from profile defaults
-        # a refill over a pressed Yes keeps it (the buttons toggle; Voleon, 2026-10-10)
+        assert by["_texting_consent"].observed == "No"      # a choice of texts is No, even required (Alex, 2026-12-16)
+        # a refill over a pressed answer keeps it (the buttons toggle; Voleon, 2026-10-10)
         tc = adapter._container(next(q for q in qs if q.id == "_texting_consent"))
-        assert adapter._yesno(tc, "Yes") == "Yes" and tc.locator("button[data-option=yes]").get_attribute("aria-pressed") == "true"
+        assert adapter._yesno(tc, "No") == "No" and tc.locator("button[data-option=no]").get_attribute("aria-pressed") == "true"
         assert report.status == "needs_human" and report.reason == "unanswered_required"
         assert fixture_server.hits("ApiSubmit") == 0, "the adapter must never submit"
         assert guard.disarm()
@@ -128,6 +128,9 @@ def test_server_copy_check_against_harvey_shapes():
     reloc_q = Q("reloc", "Relocate to", "multiselect", True, ["New York, NY", "San Francisco, CA"])
     assert not server_matches(reloc_q, ["New York, NY", "San Francisco, CA"], st["reloc"])
     assert server_matches(Q("auth", "Authorized?", "select", True, extra={"kind": "Boolean"}), "Yes", st["auth"])
+    gpa_q = Q("gpa", "What is your GPA?", "text", True, extra={"kind": "Number"})
+    assert server_matches(gpa_q, "3.70", "3.7") and server_matches(gpa_q, "3.70", 3.7)
+    assert not server_matches(gpa_q, "3.70", "3.6")
     assert server_matches(Q("c", "Cohort", "select", True), "May 25, 2027 � August", "May 25, 2027 – August")
     assert _mdy("2028-05") == "05/01/2028"
 

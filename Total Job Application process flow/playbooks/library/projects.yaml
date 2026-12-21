@@ -1,0 +1,45 @@
+# The project library (plan approved 2026-11-17). Resumes in the v2 lane pick 3 of these per posting.
+#
+# One entry per project. Fields:
+#   id        stable id (the planned general repo name)
+#   repo      current GitHub repo name under your GitHub user (changes when Phase 3 renames it)
+#   path      local folder, relative to this workspace or absolute (default projects/<repo>)
+#   kind      project | research
+#   title     resume heading: general, never an employer's domain
+#   areas     which archetypes it serves first: backend, ml, data, quant, systems
+#   month     real month of the work, "Mon. YYYY"
+#   stack     the stack line, in resume order
+#   status    active (selectable) | draft (being rebuilt in Phase 3) | retired
+#   keywords  canonical term (from keywords.yaml) -> file in the repo that shows it; when the file does not
+#             say the word, explain in quotes: "path/file.py :: why this file shows the term"
+#   numbers   [{value, source, raw}]: every measured number a bullet may use, the committed output file,
+#             and raw: the exact line(s) of that file that show it (required once active; checked)
+#   bullets   [{text, keywords}]: 30 words or fewer, LaTeX-escaped, tagged with the terms they carry
+#
+# Checks: `python -m pipeline keywords validate` (also run by tests/test_library.py).
+# Adding a keyword: do the real work in the repo first, then add the term with its evidence file here.
+
+# EXAMPLE FILE. One fictional project for the example applicant in ASSETS.md (Alex Doe). Replace it with your own
+# projects, each backed by a real repo under projects/<repo>, then run `python -m pipeline keywords validate`.
+
+version: "example"
+
+projects:
+
+  - id: example-url-shortener
+    repo: example-url-shortener
+    kind: project
+    title: High-Throughput URL Shortener
+    areas: [backend]
+    month: Sep. 2026
+    stack: [Go, PostgreSQL, Redis, Docker]
+    status: draft
+    keywords:
+      Go: go.mod
+      PostgreSQL: migrations/001_init.sql
+      Redis: internal/cache/redis.go
+      Docker: Dockerfile
+    numbers: []
+    bullets:
+      - text: Built a URL shortener in Go with a Redis read-through cache in front of PostgreSQL.
+        keywords: [Go, Redis, PostgreSQL]

@@ -79,7 +79,7 @@ def test_pipeline_db_is_read_only(cfg, pipeline):
 def test_profile_seed_and_roundtrip(tmp_path: Path, pipeline):
     prof = seed_from_assets(pipeline.parent.parent / "playbooks" / "ASSETS.md")
     assert prof.first_name == "Alex" and prof.last_name == "Doe" and prof.school.gpa == "3.70"
-    assert prof.phone_digits == "5550100142" and prof.resume_filename == "Alex_Doe_Resume.pdf"
+    assert prof.phone_digits == "4075550142" and prof.resume_filename == "Alex_Doe_Resume.pdf"
     assert "address" in prof.missing()
     save_profile(prof, tmp_path / "p.yaml")
     back = load_profile(tmp_path / "p.yaml")
@@ -163,12 +163,14 @@ def test_tab_label_by_fill_outcome():
     from smartapply.filler import tab_label
     from smartapply.models import FieldOutcome, FillReport
     app = SimpleNamespace(company="Verkada", title="Mobile Software Engineer Intern - Summer 2027")
-    assert tab_label(app, FillReport(status="ready_for_review")) == "[SUBMIT] Verkada Mobile Software Engineer Intern"
+    # 2026-12-02 night: Review is "[CHECKING]" until the submit gate judges it; never "[SUBMIT]" for him
+    assert tab_label(app, FillReport(status="ready_for_review")) == "[CHECKING] Verkada Mobile Software Engineer Intern"
     left = FillReport(status="needs_human", reason="unanswered_required", fields=[
         FieldOutcome(page="1", name="q1", label="Which office?", intended=None, observed=None, status="left_for_human"),
         FieldOutcome(page="2", name="page", label="page", intended=None, observed=None, status="left_for_human")])
-    assert tab_label(app, left) == "[YOU] Verkada Mobile Software Engineer Intern: Which office?"
-    assert tab_label(app, FillReport(status="needs_human", reason="captcha")).endswith(": solve the CAPTCHA")
+    # a left question with no note saying it is his is ours to fix
+    assert tab_label(app, left) == "[FIX] Verkada Mobile Software Engineer Intern: Which office?"
+    assert tab_label(app, FillReport(status="needs_human", reason="captcha")).endswith("ONLY YOU: solve the CAPTCHA")
 
 
 def test_self_apply_marks_skips_and_writes_a_packet(cfg, conn, pipeline):

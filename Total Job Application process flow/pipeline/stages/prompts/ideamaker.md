@@ -39,7 +39,7 @@ It compiles every .tex twice, then reports page count (and how many lines spill 
 Hard verification the pipeline will run on your output (fix anything it would catch before you finish):
 - both .tex compile, exactly 1 page each, zero Overfull/Underfull box warnings in the .log
 - no em dashes anywhere (no U+2014, no `---` in prose)
-- no date after $TODAY and none in the current month (except real artifacts such as the preprints, the graduation line, availability lines)
+- no date after $TODAY and none in the current month (except real artifacts such as the research paper, the graduation line, availability lines)
 - each .md has a `## Sources` section with URLs (rubric minimums: full breakdown 8, no-brainer 6, realistic breakdown 5)
 - meta.json valid with every project's title, stack, month, claims, relationship
 - experience_descriptions_$SLUG.md has a Short (under 600 characters) and a Long (under 1500 characters) plain-prose block per resume entry, numbers identical to the resume

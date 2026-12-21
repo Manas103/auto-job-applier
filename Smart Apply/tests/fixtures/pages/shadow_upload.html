@@ -1,0 +1,13 @@
+<!doctype html>
+<html><head><title>[SA-7] Acme</title></head>
+<body>
+<h1>Apply</h1>
+<div id="host"></div>
+<script>
+  // a resume dropzone inside a CLOSED shadow root (SmartRecruiters-style): page scripts and Playwright cannot reach it
+  const root = document.getElementById('host').attachShadow({mode: 'closed'});
+  root.innerHTML = '<label>Resume <input type="file" name="resume" id="resume"></label>';
+  const inp = root.querySelector('input');
+  window.__picked = () => inp.files.length ? inp.files[0].name : '';
+</script>
+</body></html>

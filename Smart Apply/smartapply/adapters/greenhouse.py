@@ -103,6 +103,11 @@ class GreenhouseAdapter(Adapter):
         """Open, pick the exact option, read back the displayed value. Async lists (school, location) are searched
         by typing; the list is re-read until options arrive or 4 s pass."""
         control.scroll_into_view_if_needed()
+        # a refill finds its earlier pick in place; a multi-select hides selected options from its list, so searching
+        # again found nothing (Akuna race and orientation, 2026-11-10: "no option matches 'South Asian' among []")
+        current = self._react_value(control)
+        if current and match_option([x.strip() for x in current.split(";")], wanted) is not None:
+            return current
         self.act.click(control)
         control_id = control.get_attribute("id") or q.id     # demographic ids differ from the question id
         listbox = _by_id(self.page, f"react-select-{control_id}-listbox")
@@ -242,11 +247,12 @@ class GreenhouseAdapter(Adapter):
                 if q.type == "file":
                     self.record("application", q, q.id, None, None, "left_for_human", "attach this file yourself")
                     continue
+                stale = " (cleared what an earlier fill typed)" if self.clear_stale_text(q, self._control(q)) else ""
                 if a is not None and a.source == "skip":
-                    self.record("application", q, q.id, None, None, "skipped", "optional, nothing to say")
+                    self.record("application", q, q.id, None, None, "skipped", "optional, nothing to say" + stale)
                     continue
                 self.record("application", q, q.id, None, None, "left_for_human" if q.required else "skipped",
-                            (a.needs_human if a else "no answer"))
+                            (a.needs_human if a else "no answer") + stale)
                 continue
             self._fill_one(q, a)
         # race renders only after "Hispanic/Latino?" is answered, so the first pass finds no control and records it as
@@ -412,6 +418,15 @@ class GreenhouseAdapter(Adapter):
                     continue
                 if not c.get("checked") and cid not in recorded and (cid or c.get("name")):
                     q = Question(id=cid or c.get("name", ""), label=c.get("label") or "consent checkbox", type="checkbox", required=True)
+                    # a box Alex decided once (profile.policy: data-processing consent, true-and-complete
+                    # certification) is ticked; anything else stays his
+                    ans = deterministic_answers([q], self.profile, {}).get(q.id)
+                    if ans is not None and ans.value is True and cid:
+                        box = self.page.locator(f'[id="{cid}"]')
+                        (ok, err) = self.guarded(self.act.set_checked, box, True)
+                        if ok and not err:
+                            self.record("application", q, q.id, True, "checked", "filled", "ticked by policy")
+                            continue
                     self.record("application", q, q.id, None, None, "left_for_human", "required checkbox: tick it yourself")
                 continue
             if c.get("value"):

@@ -11,6 +11,9 @@ converted at `dollars_per_percent`.
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
+
 import json
 import os
 import sqlite3
@@ -125,11 +128,27 @@ def hard_cap_reached(cfg: Config) -> str | None:
     return None
 
 
+_caps_exempt: contextvars.ContextVar[bool] = contextvars.ContextVar("smartapply_caps_exempt", default=False)
+
+
+@contextlib.contextmanager
+def caps_exempt(on: bool = True):
+    """Within this block only the weekly hard cap stops a Claude call (fills for S/A jobs, Alex 2026-11-15:
+    "don't worry about the cap for the S/A tier jobs")."""
+    tok = _caps_exempt.set(bool(on))
+    try:
+        yield
+    finally:
+        _caps_exempt.reset(tok)
+
+
 def brake_reason(cfg: Config) -> str | None:
     """A reason when no Claude call may start: the weekly hard cap, or this project's daily or weekly share."""
     hard = hard_cap_reached(cfg)
     if hard:
         return hard
+    if _caps_exempt.get():
+        return None
     caps = pipeline_caps(cfg)
     if not bool(caps["enabled"]):
         return None

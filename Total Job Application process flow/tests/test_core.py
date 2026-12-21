@@ -61,9 +61,9 @@ def test_slugify_and_short_slug():
 
 
 def test_wsl_path_translation():
-    p = r"C:\Users\you\Downloads\Total Job Application process flow\roles\X"
-    assert to_wsl_path(p) == "/mnt/c/Users/you/Downloads/Total Job Application process flow/roles/X"
-    assert wsl_quote(p) == "'/mnt/c/Users/you/Downloads/Total Job Application process flow/roles/X'"
+    p = r"C:\Users\Alex\Downloads\Total Job Application process flow\roles\X"
+    assert to_wsl_path(p) == "/mnt/c/Users/Alex/Downloads/Total Job Application process flow/roles/X"
+    assert wsl_quote(p) == "'/mnt/c/Users/Alex/Downloads/Total Job Application process flow/roles/X'"
     assert to_wsl_path("/tmp/x") == "/tmp/x"
     assert file_url(r"C:\a b\c.pdf").startswith("file:///C:/a b/c.pdf")
 

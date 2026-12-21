@@ -1,0 +1,29 @@
+{
+ "app_id": 447,
+ "company": "ASML",
+ "why": "Alex 2026-12-16: highest education obtained = High School; bare wording is the same question",
+ "question": {
+  "id": "primaryQuestionnaire--7942e45185ae10018d85cdd5a5e10003",
+  "label": "What is your highest level of education?",
+  "type": "select",
+  "required": true,
+  "options": [
+   "Did not obtain high school diploma or GED",
+   "High School or GED",
+   "Practical degree",
+   "Associate’s degree",
+   "Bachelor’s degree",
+   "Master's degree",
+   "PhD",
+   "Doctorate degree"
+  ],
+  "section": "questions"
+ },
+ "job": {
+  "title": "Operational Efficiency Engineer Intern",
+  "company": "ASML",
+  "locations": "[\"San Diego, CA\"]",
+  "date_posted": "2026-12-01"
+ },
+ "expect": "High School or GED"
+}

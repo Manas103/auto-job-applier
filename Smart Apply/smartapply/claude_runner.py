@@ -52,8 +52,9 @@ def build_cmd(cfg: Config, *, model: str, max_turns: int | None, max_budget_usd:
               json_schema: dict | None, allowed_tools: list[str] | None, disallowed_tools: list[str] | None,
               tools: list[str] | None, mcp_config: Path | None, strict_mcp: bool, permission_mode: str | None,
               add_dirs: Iterable[Path], setting_sources: str | None, resume_session: str | None,
-              skip_permissions: bool, settings: dict | None = None) -> list[str]:
+              skip_permissions: bool, settings: dict | None = None, extra_args: Iterable[str] = ()) -> list[str]:
     cmd = list(cfg.claude.cmd) + ["-p", "--output-format", "stream-json", "--verbose", "--model", model]
+    cmd += list(extra_args)          # e.g. --chrome for the Claude in Chrome lane
     if settings:
         # inline settings (hooks for the browser agent); they apply even with --setting-sources ""
         cmd += ["--settings", json.dumps(settings, separators=(",", ":"))]
@@ -131,12 +132,19 @@ def run_claude(cfg: Config, *, prompt: str, cwd: Path, log_path: Path, model: st
                tools: list[str] | None = None, mcp_config: Path | None = None, strict_mcp: bool = True,
                permission_mode: str | None = None, add_dirs: Iterable[Path] = (), setting_sources: str | None = None,
                resume_session: str | None = None, env_extra: dict | None = None,
-               skip_permissions: bool = False, settings: dict | None = None) -> ClaudeResult:
+               skip_permissions: bool = False, settings: dict | None = None,
+               extra_args: Iterable[str] = (), probe: bool = False) -> ClaudeResult:
     cmd = build_cmd(cfg, model=model, max_turns=max_turns, max_budget_usd=max_budget_usd, json_schema=json_schema,
                     allowed_tools=allowed_tools, disallowed_tools=disallowed_tools, tools=tools, mcp_config=mcp_config,
                     strict_mcp=strict_mcp, permission_mode=permission_mode, add_dirs=add_dirs,
                     setting_sources=setting_sources, resume_session=resume_session, skip_permissions=skip_permissions,
-                    settings=settings)
+                    settings=settings, extra_args=extra_args)
+    from . import health
+    if not probe and health.auth_down(cfg):
+        # the login expired (health.py): starting a run would only fail, and its failure would strand the app
+        msg = "auth_down: the Claude login expired; waiting for it to come back"
+        return ClaudeResult(False, "auth_down", resume_session, 0.0, 0, msg, None, -1, False, Path(log_path),
+                            stderr_tail=msg)
     blocked = usage.brake_reason(cfg)
     if blocked:
         log.info("claude run skipped: %s", blocked)
@@ -237,9 +245,15 @@ def run_claude(cfg: Config, *, prompt: str, cwd: Path, log_path: Path, model: st
     if ok and json_schema is not None and structured is None:
         ok = False
         subtype = "no_structured_output"
-    return ClaudeResult(ok, subtype, sid or resume_session, cost, turns, text, structured, exit_code, timed_out,
-                        log_path, duration_s=time.time() - t0, stderr_tail="".join(stderr_chunks[-20:]),
-                        raw_last=last, init=init, permission_denials=list((last or {}).get("permission_denials") or []))
+    res = ClaudeResult(ok, subtype, sid or resume_session, cost, turns, text, structured, exit_code, timed_out,
+                       log_path, duration_s=time.time() - t0, stderr_tail="".join(stderr_chunks[-20:]),
+                       raw_last=last, init=init, permission_denials=list((last or {}).get("permission_denials") or []))
+    if not probe:
+        try:
+            health.note_result(cfg, res)
+        except Exception as e:  # noqa: BLE001
+            log.debug("health note failed: %s", e)
+    return res
 
 
 def claude_available(cfg: Config) -> bool:

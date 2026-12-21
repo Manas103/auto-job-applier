@@ -49,7 +49,7 @@ def test_hard_cap_stops_everything(cfg, conn):
 
 def test_project_share_stops_full_lane_only(cfg, conn):
     usage.note_line(cfg, _event(0.50, int(time.time()) + 86400))
-    _job_with_cost(conn, 11.0 * 41)          # 41% of the week at the default 11 per 1%
+    _job_with_cost(conn, 20.0 * 41)          # 41% of the week at the default 20 per 1%
     snap = usage.snapshot(cfg, conn)
     assert snap["project_pct"] == 41.0
     assert usage.check(cfg, conn, "full") == (False, snap["reason"])
@@ -98,7 +98,7 @@ def test_worker_holds_a_full_stage_while_the_brake_is_on(cfg, conn, monkeypatch)
 
 def test_daily_cap_holds_full_stages_until_tomorrow(cfg, conn):
     usage.note_line(cfg, _event(0.20, int(time.time()) + 3 * 86400))
-    _job_with_cost(conn, 11.0 * 6.5)            # 6.5% of the week, all of it today
+    _job_with_cost(conn, 20.0 * 6.5)            # 6.5% of the week, all of it today (20 per 1%)
     snap = usage.snapshot(cfg, conn)
     assert snap["today_pct"] == 6.5 and snap["project_pct"] == 6.5
     ok, why = usage.check(cfg, conn, "full")

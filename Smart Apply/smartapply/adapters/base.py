@@ -65,7 +65,51 @@ class Adapter:
         fo = FieldOutcome(page=page, name=name, label=q.label if q else name, intended=intended, observed=observed,
                           status=status, note=note)
         self.report.fields.append(fo)
+        if status == "filled" and q is not None and q.type in ("text", "textarea") and isinstance(observed, str) and observed.strip():
+            self._typed().setdefault(q.id, [])
+            if observed.strip() not in self._typed()[q.id]:
+                self._typed()[q.id].append(observed.strip())
         return fo
+
+    # ---------------------------------------------------------------- stale text from an earlier fill
+
+    TYPED_FILE = "typed_history.json"
+
+    def _typed(self) -> dict[str, list[str]]:
+        """Every text value a fill of this application typed, by question id, across refills."""
+        if not hasattr(self, "_typed_cache"):
+            import json
+            try:
+                self._typed_cache = json.loads((self.app.workdir / self.TYPED_FILE).read_text(encoding="utf-8"))
+            except Exception:  # noqa: BLE001
+                self._typed_cache = {}
+        return self._typed_cache
+
+    def save_typed(self) -> None:
+        import json
+        try:
+            (self.app.workdir / self.TYPED_FILE).write_text(json.dumps(self._typed(), ensure_ascii=False, indent=1), encoding="utf-8")
+        except Exception as e:  # noqa: BLE001
+            log.warning("typed history not saved: %s", e)
+
+    def clear_stale_text(self, q: Question, control) -> bool:
+        """A refill whose answer is now blank clears the text box only when it still holds a value an earlier fill of
+        ours typed (2026-11-10: the NYT password box kept the GitHub URL, Zoox's export-control box kept "Yes", after
+        the rules that wrote them were fixed). Anything else in the box is Alex's and stays."""
+        if q.type not in ("text", "textarea") or control is None or not self._typed().get(q.id):
+            return False
+        try:
+            el = control.first
+            if not el.evaluate("e => e.tagName === 'INPUT' || e.tagName === 'TEXTAREA'"):
+                return False
+            cur = (el.input_value() or "").strip()
+            if not cur or cur not in self._typed()[q.id]:
+                return False
+            self.act.fill(el, "")
+            return (el.input_value() or "") == ""
+        except Exception as e:  # noqa: BLE001
+            log.warning("stale text on %s not cleared: %s", q.id, e)
+            return False
 
     def guarded(self, fn, *a, **kw):
         """Run an action; Refused and lookup errors become field outcomes instead of crashes."""
@@ -107,6 +151,7 @@ class Adapter:
         self.report.notes.append(f"{name}: {'re-uploaded' if ok else 'missing'} at the final check")
 
     def finish(self, packet: AnswerPacket) -> FillReport:
+        self.save_typed()
         failed_required = [f for f in self.report.fields if f.status in ("failed",)]
         left = [f for f in self.report.fields if f.status == "left_for_human"]
         if failed_required:

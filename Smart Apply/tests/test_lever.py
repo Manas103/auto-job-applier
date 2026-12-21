@@ -81,7 +81,7 @@ def test_adapter_fills_fixture_form(cfg, conn, pipeline, chrome, fixture_server)
         by = {f.name: f for f in report.fields}
         assert by["resume"].status == "filled" and by["resume"].observed == p.resume_filename
         assert by["name"].observed == "Alex Doe"          # overwrote the parser's guess
-        assert by["email"].observed == p.email and by["phone"].observed == "5550100142"
+        assert by["email"].observed == p.email and by["phone"].observed == "4075550142"
         assert by["location"].status == "filled" and by["location"].observed == "Springfield, Illinois, United States"
         assert page.locator("#selected-location").input_value().startswith("{")
         assert by["org"].observed == "State University" and by["urls[GitHub]"].observed == p.github

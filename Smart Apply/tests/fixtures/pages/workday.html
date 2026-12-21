@@ -148,6 +148,8 @@
       if (accounts[email]) { authErr('An account with this email already exists.'); return; }
       if (pw !== document.querySelector('[data-automation-id=verifyPassword]').value || pw.length < 8) { authErr('Password rules violation'); return; }
       accounts[email] = pw;
+      // some tenants answer Create with their Sign In form, no message (12 apps, 2026-11)
+      if (location.hash === '#create_then_signin') { showSignIn(true); log('created-then-signin'); return; }
     } else if (accounts[email] !== pw) { authErr('You may have entered the wrong email address or password or your account might be locked.'); return; }
     signedIn = true;
     fetch('/wday/cxs/t/jobpostings/1/jobapplications', { method: 'POST', body: '{}' }).then(r => r.json()).catch(() => ({}));

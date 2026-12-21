@@ -21,7 +21,8 @@ from .util import read_json
 log = get_logger("memory")
 
 REMEMBER_TYPES = {"text", "textarea", "select", "multiselect", "boolean"}
-MIN_LABEL = 8          # shorter labels ("Name", "Email") are profile facts or too ambiguous to reuse
+ESSAY_CHARS = 200      # a remembered text answer longer than this is posting-specific and never reused
+MIN_LABEL = 8         # shorter labels ("Name", "Email") are profile facts or too ambiguous to reuse
 
 
 def encode(value: Any) -> str:
@@ -38,8 +39,11 @@ def decode(text: str) -> Any:
 
 
 def memory_map(conn: sqlite3.Connection) -> dict[str, Any]:
-    """Normalized question label -> answer, for the answer writer."""
-    return {r["question"]: decode(r["answer"]) for r in db.recall_answers(conn)}
+    """Normalized question label -> answer, for the answer writer. Essays are left out: one is written for its
+    posting, and "Why HP IQ?" from the Developer Productivity role was reused word for word on the AML Platform role
+    (2026-11-13; the answer check caught it twice). Short answers (a pick, a few words) still carry over."""
+    return {r["question"]: decode(r["answer"]) for r in db.recall_answers(conn)
+            if not (isinstance(decode(r["answer"]), str) and len(r["answer"]) > ESSAY_CHARS)}
 
 
 def remember_from_application(conn: sqlite3.Connection, app: Application) -> int:

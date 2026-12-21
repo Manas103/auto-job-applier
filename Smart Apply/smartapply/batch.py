@@ -17,6 +17,12 @@ from .profile import Profile
 
 log = get_logger("batch")
 
+# Lever's hCaptcha rejects a submit from the debug-port browser ("There was an error verifying your application",
+# 2026-10-20 and again 2026-11-13 on six fresh fills) and Workable answers "Something went wrong": a fill there only
+# makes a form Alex cannot send. They go to `smartapply self` (a packet for his own Chrome).
+NO_SUBMIT_ATS = {"lever", "workable"}
+from .submit import CHROME_LANE_ATS  # noqa: E402  (lever, workable, smartrecruiters, icims)
+
 
 @dataclass
 class BatchItem:
@@ -36,24 +42,50 @@ class BatchItem:
         return self.report.status if self.report else "pending"
 
 
+def fresh_days(cfg: Config) -> float:
+    return float(cfg.batch.get("fresh_days", 4) or 4)
+
+
+def cap_exempt_tiers(cfg: Config) -> set[str]:
+    return set(cfg.batch.get("cap_exempt_tiers", ["S", "A"]) or [])
+
+
 def pick_candidates(cfg: Config, conn: sqlite3.Connection, *, n: int, ats_filter: list[str] | None = None,
-                    job_ids: list[int] | None = None, include_agent: bool | None = None) -> list[sqlite3.Row]:
+                    job_ids: list[int] | None = None, include_agent: bool | None = None,
+                    fresh_only: bool = False, include_chrome_lane: bool = False,
+                    release: bool = False) -> list[sqlite3.Row]:
     """Pipeline jobs not yet queued here that an adapter (or, when `include_agent`, the Claude fallback agent)
-    can fill, in the pipeline's priority order. `--ats agent` selects only agent-handled sites."""
+    can fill, in the pipeline's priority order. `--ats agent` selects only agent-handled sites. `release`: what
+    apply-on-release fills (fresh, older still-open, D: intake.candidate_jobs), and the site order below never
+    moves a job ahead of a better release class."""
     if include_agent is None:
         include_agent = bool(cfg.batch.get("include_agent", True)) or bool(ats_filter and "agent" in ats_filter)
     from .adapters import for_ats as _for_ats
     queued = {r["job_id"] for r in db.all_applications(conn)}
+    classes: dict[int, int] = {}
     with intake.open_pipeline_db(cfg) as pconn:
         if job_ids:
             rows = [r for jid in job_ids if (r := intake.pipeline_job(pconn, int(jid))) is not None]
         else:
-            rows = list(intake.candidate_jobs(pconn))
+            rows = list(intake.candidate_jobs(pconn, fresh_only=fresh_only, max_age_days=fresh_days(cfg),
+                                              release=release))
+            classes = {int(r["id"]): intake.release_class(pconn, r, fresh_days(cfg)) for r in rows} if release else {}
     out = []
     for r in rows:
         if not job_ids and int(r["id"]) in queued:
             continue
-        ats = r["ats"] or intake.detect_ats(r["url"])[0]
+        if intake.referral_reason(r["company"], r["url"]):
+            continue          # a referral (Initech): his own pile, see route_referrals
+        ats = r["ats"] or intake.detect_ats_resolved(r["url"])[0]
+        if ats in CHROME_LANE_ATS:
+            if include_chrome_lane:
+                out.append(r)          # apply-on-release: the Claude in Chrome lane fills these in his own Chrome
+                if len(out) >= n:
+                    break
+                continue
+            if not job_ids and ats in NO_SUBMIT_ATS:
+                continue          # cannot be submitted from the SmartApply browser: `smartapply self` instead
+
         cls = _for_ats(ats)
         if cls is None:
             continue
@@ -72,24 +104,57 @@ def pick_candidates(cfg: Config, conn: sqlite3.Connection, *, n: int, ats_filter
             if getattr(cls, "external", False):
                 return 2          # the Claude agent: slowest and costliest, and its state also lives only in the tab
             return 1 if getattr(cls, "single_page", True) else 0
-        out.sort(key=_order)
+        out.sort(key=lambda r: (classes.get(int(r["id"]), 0) if release else 0, _order(r)))
     return out
+
+
+def route_referrals(cfg: Config, conn: sqlite3.Connection, profile: Profile) -> list[int]:
+    """Every candidate job at a referral company (Initech, Alex 2026-11-20) that is not yet tracked here, or still
+    queued/failed, goes to his do-it-yourself pile with a packet. Returns the job ids moved."""
+    from .selfapply import mark_self_apply
+    states = {r["job_id"]: r["state"] for r in db.all_applications(conn)}
+    moved = []
+    with intake.open_pipeline_db(cfg) as pconn:
+        rows = [r for r in intake.candidate_jobs(pconn) if intake.referral_reason(r["company"], r["url"])]
+    for r in rows:
+        jid = int(r["id"])
+        if states.get(jid) not in (None, AppState.QUEUED.value, AppState.FAILED.value):
+            continue
+        try:
+            mark_self_apply(cfg, conn, profile, jid, intake.referral_reason(r["company"], r["url"]))
+            moved.append(jid)
+        except (ValueError, OSError) as e:
+            log.warning("referral job %s not moved to self_apply: %s", jid, e)
+    if moved:
+        log.info("referral jobs moved to the do-it-yourself pile: %s", moved)
+    return moved
 
 
 def run_batch(cfg: Config, conn: sqlite3.Connection, profile: Profile, chrome: Chrome, *, n: int,
               ats_filter: list[str] | None = None, job_ids: list[int] | None = None, use_claude: bool = True,
-              notify: bool = True, include_agent: bool | None = None) -> list[BatchItem]:
+              notify: bool = True, include_agent: bool | None = None, fresh_only: bool = False) -> list[BatchItem]:
     from .filler import fill_application
-    rows = pick_candidates(cfg, conn, n=n, ats_filter=ats_filter, job_ids=job_ids, include_agent=include_agent)
+    route_referrals(cfg, conn, profile)
+    rows = pick_candidates(cfg, conn, n=n, ats_filter=ats_filter, job_ids=job_ids, include_agent=include_agent,
+                           fresh_only=fresh_only)
     items: list[BatchItem] = []
     from . import usage
+    # S/A fills skip the project and daily caps (Alex 2026-11-15); only the weekly hard cap stops them
+    exempt_tiers = cap_exempt_tiers(cfg)
+    with intake.open_pipeline_db(cfg) as pconn:
+        exempt = {int(r["id"]) for r in rows if intake.job_tier(pconn, r["company"], r["priority"]) in exempt_tiers}
     for r in rows:
         if use_claude:
-            # a fill with Claude blocked would leave every written answer for Alex; stop the batch instead
-            blocked = usage.brake_reason(cfg)
+            # a fill with Claude blocked would leave every written answer for Alex: at the hard cap stop the batch;
+            # under the project/daily caps skip the jobs that are not S/A
+            with usage.caps_exempt(int(r["id"]) in exempt):
+                blocked = usage.brake_reason(cfg)
             if blocked:
-                log.info("batch stopped by the usage brake: %s", blocked)
-                break
+                if usage.hard_cap_reached(cfg):
+                    log.info("batch stopped by the usage brake: %s", blocked)
+                    break
+                log.info("batch: skip job %s (not S/A) under the usage brake: %s", r["id"], blocked)
+                continue
         item = BatchItem(job_id=int(r["id"]), company=r["company"], title=r["title"], ats=r["ats"] or intake.detect_ats(r["url"])[0])
         items.append(item)
         try:
@@ -102,7 +167,8 @@ def run_batch(cfg: Config, conn: sqlite3.Connection, profile: Profile, chrome: C
             item.error = f"already {item.app.state.value}"
             continue
         try:
-            item.report = fill_application(cfg, conn, item.app, profile, chrome, use_claude=use_claude)
+            with usage.caps_exempt(item.job_id in exempt):
+                item.report = fill_application(cfg, conn, item.app, profile, chrome, use_claude=use_claude)
         except Exception as e:  # noqa: BLE001
             log.exception("batch: fill crashed for job %s", item.job_id)
             item.error = f"{type(e).__name__}: {str(e)[:200]}"

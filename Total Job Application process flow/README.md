@@ -56,3 +56,10 @@ Every stage is a headless `claude -p` run (Opus 5) with a playbook from `playboo
 ## Principles
 
 See `CLAUDE.md`: stages are blind downstream, never lower the bar, design before comparing, you are the filter. No em dashes anywhere.
+
+## Another machine
+
+The pipeline lives in the private repository `alexdoe-dev/auto-job-applier-private` together with Smart Apply;
+setup steps are in that repository's top-level `README.md`. In short: `pip install -r requirements.txt`, then
+`python scripts/data_sync.py restore` (database from the gzipped snapshot in `data/snapshot/`, plus a clone of
+every `projects/` repository). Before pushing, `python scripts/data_sync.py export`.

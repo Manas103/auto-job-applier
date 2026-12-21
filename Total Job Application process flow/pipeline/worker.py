@@ -209,7 +209,10 @@ class JobRunner:
             self.pool.governor.wait_until_ok(self.pool.stop_event, on_wait=self._status)
         # Usage brake (pipeline/usage.py): full-lane stages wait while the week is at the hard cap or this project has
         # used its share. The job stays in its ready state, unclaimed, and continues after the weekly reset.
-        if not usage.wait_until_ok(self.cfg, self.conn, "full", self.pool.stop_event if self.pool is not None else None,
+        # S/A jobs (config fresh.cap_exempt_tiers, Alex 2026-11-15) skip the project and daily caps: hard cap only.
+        from .fresh import cap_exempt
+        kind = "light" if cap_exempt(self.conn, self.cfg, job.company, job.flags) else "full"
+        if not usage.wait_until_ok(self.cfg, self.conn, kind, self.pool.stop_event if self.pool is not None else None,
                                    on_wait=self._status):
             return False
         attempt = db.last_attempt(self.conn, job.id, stage.value) + 1
@@ -372,7 +375,7 @@ class JobRunner:
                 db.add_flag(self.conn, job.id, "awaiting_lane")
                 db.add_event(self.conn, job.id, "awaiting_lane", detail={"lane": lane, "reason": "no approved archetype yet"})
             return job.state
-        if lane == "light" and not usage.wait_until_ok(self.cfg, self.conn, "light",
+        if lane in ("light", "library") and not usage.wait_until_ok(self.cfg, self.conn, "light",
                                                        self.pool.stop_event if self.pool is not None else None,
                                                        on_wait=self._status):
             return job.state
@@ -386,14 +389,25 @@ class JobRunner:
         run_id = db.start_stage_run(self.conn, job.id, LITE_STAGE, attempt, str(log_path), worker_pid=os.getpid())
         ok, cost, turns, sid, fix_rounds, result_json, verify_json, error = False, 0.0, 0, None, 0, None, None, None
         try:
-            lite.install_archetype(self.cfg, job, role_folder, name, lane)
-            if lane == "archetype":
+            if lane == "library":
+                # Library Apply: archetype base + library projects; one no-tools claude call, then mechanical checks.
+                from . import library_build
+                br = library_build.build_folder(self.cfg, folder=role_folder, slug=role_slug(job), jd_text=job.jd_text or "",
+                                                title=job.title or "", company=job.company or "", archetype=name)
+                ok, cost = br.ok, br.cost_usd
+                verify_json = json.dumps(br.failures)
+                result_json = json.dumps({"selection": br.selection.to_json() if br.selection else None, "trims": br.trims})
+                if not ok:
+                    error = "library checks failed: " + "; ".join(br.failures[:6])
+            elif lane == "archetype":
+                lite.install_archetype(self.cfg, job, role_folder, name, lane)
                 failures = verify_lite(role_folder, self.cfg, role_slug(job), compile=False).failures
                 verify_json = json.dumps([f.to_dict() for f in failures])
                 ok = not failures
                 if failures:
                     error = "archetype checks failed: " + "; ".join(f.format() for f in failures[:6])
             else:
+                lite.install_archetype(self.cfg, job, role_folder, name, lane)
                 ok, cost, turns, sid, fix_rounds, result_json, verify_json, error = self._run_stage_loop(
                     lite.light_spec(name), self.cfg.lite, job, role_folder, run_id, attempt)
         except Exception as e:  # noqa: BLE001
@@ -496,7 +510,13 @@ class WorkerPool:
             if job_id in self.enqueued or job_id in self.active:
                 return False
             self.enqueued.add(job_id)
-        (self.q if lane == "full" else self.lite_q).put((-priority, time.time(), job_id, stop_after))
+        # Fresh postings (pipeline/fresh.py) run ahead of the backlog; jobs.priority itself is unchanged.
+        order = priority
+        if job is not None:
+            from .fresh import is_fresh, settings as fresh_settings
+            if is_fresh(self.cfg, job.date_posted, job.first_seen):
+                order += int(fresh_settings(self.cfg)["queue_boost"])
+        (self.q if lane == "full" else self.lite_q).put((-order, time.time(), job_id, stop_after))
         return True
 
     def queue_snapshot(self) -> list[int]:
@@ -527,7 +547,7 @@ class WorkerPool:
             if job.id not in recovered:
                 recovered.append(job.id)
         # A job can hold a running state with no stage run at all: it claimed the state, then died waiting for the
-        # builder lock. Roll it back too, or it sits in `building` forever (Initech, 2026-08-25).
+        # builder lock. Roll it back too, or it sits in `building` forever (Initech Global, 2026-08-25).
         for stage, (ready, running, _done) in STAGE_STATES.items():
             for job in db.jobs_in_states(conn, [running]):
                 if job.id in recovered:
@@ -555,11 +575,15 @@ class WorkerPool:
                 for job in db.jobs_in_states(conn, ready):
                     if job.active and "shelved" not in job.flags:
                         self.enqueue(job.id)
-        # Lite jobs held until an archetype was approved.
+        # Lite jobs held until an archetype was approved, plus approved light/library-lane jobs: the queue lives in
+        # memory, so without this a restart strands them (2026-12-01: 14 approved jobs sat unbuilt after a restart).
+        # They are cheap, so this holds even when requeue_ready_on_start is off (that switch guards the full lane).
         from .lite import library_ready
         if library_ready(self.cfg):
             for job in db.jobs_in_states(conn, [JobState.APPROVED, JobState.JD_READY]):
-                if "awaiting_lane" in job.flags and job.active and "shelved" not in job.flags:
+                if not job.active or "shelved" in job.flags or "do_not_apply" in job.flags:
+                    continue
+                if "awaiting_lane" in job.flags or effective_lane(conn, self.cfg, job) != "full":
                     self.enqueue(job.id)
         return recovered
 

@@ -96,7 +96,7 @@ def test_deterministic_answers_cover_standard_and_knockouts():
           Question("degree--0", "Degree", "select", True, ["Bachelor's Degree", "Master's Degree"], section="education"),
           Question("end-year--0", "End date year", "number", True, section="education")]
     a = deterministic_answers(qs, p, {})
-    assert a["first_name"].value == "Alex" and a["phone"].value == "5550100142"
+    assert a["first_name"].value == "Alex" and a["phone"].value == "4075550142"
     assert a["candidate-location"].value == "Springfield, Illinois"
     assert a["question_2"].value == "Yes" and a["question_3"].value == "No"
     assert a["question_4"].value.startswith("https://www.linkedin.com/")
@@ -122,7 +122,7 @@ def test_adapter_fills_fixture_form(cfg, conn, pipeline, chrome, fixture_server)
     edu = {q.id: q for q in gh.EDUCATION_QUESTIONS}
     qs = [Question("first_name", "First Name", "text", True), Question("last_name", "Last Name", "text", True),
           Question("preferred_name", "Preferred First Name", "text", False), Question("email", "Email", "text", True),
-          Question("country", "Country", "select", True, ["United States +1", "Canada +1", "Canada +91"]),
+          Question("country", "Country", "select", True, ["United States +1", "Canada +1", "India +91"]),
           Question("phone", "Phone", "text", True),
           Question("candidate-location", "Location (City)", "text", True, section="location", extra={"async": True}),
           Question("resume", "Resume/CV", "file", True),

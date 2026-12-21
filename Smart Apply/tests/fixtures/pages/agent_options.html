@@ -1,0 +1,29 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Fixture: agent options</title>
+<style>
+  .hidden { display: none; }
+  .menu { border: 1px solid #999; background: #fff; }
+  .menu li { padding: 4px 8px; list-style: none; cursor: pointer; }
+  label { display: block; margin-top: 10px; }
+</style></head>
+<body>
+<h1>Voluntary self-identification</h1>
+<!-- Oracle HCM (2026-11): the agent wanted "I am not a protected veteran" and the list says "Not a Protected
+     Veteran"; it also probed lists with select('XXXINVALIDXXX') to see their options -->
+<label for="vet">Veteran status</label>
+<select id="vet" name="veteran">
+  <option value="">Select...</option><option>Protected Veteran</option><option>Not a Protected Veteran</option><option>I don't wish to answer</option>
+</select>
+<label for="vet2">Veteran status (list)</label>
+<input id="vet2" role="combobox" aria-controls="vet2List" aria-expanded="false" autocomplete="off" readonly>
+<ul id="vet2List" class="menu hidden" role="listbox">
+  <li role="option">Protected Veteran</li><li role="option">Not a Protected Veteran</li><li role="option">I don't wish to answer</li>
+</ul>
+<script>
+  const inp = document.getElementById('vet2'), list = document.getElementById('vet2List');
+  inp.addEventListener('click', () => { list.classList.remove('hidden'); inp.setAttribute('aria-expanded', 'true'); });
+  list.querySelectorAll('li').forEach(li => li.addEventListener('click', () => {
+    inp.value = li.textContent; list.classList.add('hidden'); inp.setAttribute('aria-expanded', 'false'); }));
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { list.classList.add('hidden'); inp.setAttribute('aria-expanded', 'false'); } });
+</script>
+</body></html>

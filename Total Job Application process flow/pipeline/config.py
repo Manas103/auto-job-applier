@@ -27,18 +27,37 @@ DEFAULTS: dict[str, Any] = {
     },
     "watchlist": {
         "default_poll_minutes": 60,
-        "title_regex": "intern|co-?op",
+        "title_regex": r"\bintern(s|ship|ships)?\b|\bco-?op\b|\bapprentice(ship)?\b",
         "workday_search_text": "intern",
-        "workday_max_pages": 5,
+        "workday_max_pages": 50,   # safety cap only (50 x 20 = 1,000 results); every page is read up to it
         "auto_add_on_approve": True,
+        # Apply-on-release: API boards every 15 min; Workday hourly, paced (it rate-limits per IP).
+        "poll_minutes_by_ats": {"greenhouse": 15, "lever": 15, "ashby": 15, "workday": 60},
+        "workday_min_gap_s": 5,
+        "workday_retry_waits_s": [20, 60],
+        "workday_per_tick": 40,
+        # 2026-12-15 ("find and apply within an hour"): minutes between polls per company tier. "api" covers every
+        # API reader (Greenhouse, Lever, Ashby and any registered later); "workday" its paced thread.
+        "poll_minutes_by_tier": {
+            "api": {"S": 5, "A": 5, "B": 15, "C": 15, "D": 30, "unscored": 30},
+            "workday": {"S": 20, "A": 20, "B": 60, "C": 60, "D": 60, "unscored": 60},
+        },
+        "api_workers": 8,              # thread pool for the API boards
+        "workday_hosts_parallel": 16,  # Workday hosts (wd1, wd3, wd5, ...) polled at once, each paced on its own
     },
+    # Jobs stuck in needs_jd are retried (pipeline/upkeep.py): hourly for `hourly_tries`, then the wait doubles up
+    # to `max_wait_h`. Browser fetch allowed when jd.browser_enabled.
+    "jd_retry": {"enabled": True, "every_min": 60, "hourly_tries": 6, "max_wait_h": 24, "per_pass": 20},
+    # Health toasts (pipeline/upkeep.py), separate from notify.enabled so they stay on when job pings are off.
+    "health": {"enabled": True, "check_every_min": 10, "source_failed_h": 6, "quiet_discovery_h": 3,
+               "day_start": "08:00", "day_end": "23:00", "realert_h": 6},
     "screen": {
         "categories": ["Software", "AI/ML/Data", "Quant"],
         "target_terms": ["Summer 2027", "Fall 2027", "Spring 2027", "Winter 2027"],
         "require_degree": "Bachelor's",
         "us_locations_only": True,
         "citizenship_required_out": True,
-        "exclude_title_regex": r"\b(new grad|full[- ]time|phd)\b",
+        "exclude_title_regex": r"\b(new grad|full[- ]time)\b",  # PhD-only titles: screen.PHD_TITLE
         "fetch_jd_before_ping": True,
         "applicant": {"work_auth": "us_permanent_resident", "graduation": "2028-05"},
     },
@@ -96,7 +115,7 @@ DEFAULTS: dict[str, Any] = {
 }
 
 TIERS = ("S", "A", "B", "C", "D")
-LANES = ("full", "light", "archetype")
+LANES = ("full", "light", "archetype", "library")
 
 
 class ConfigError(Exception):
@@ -224,7 +243,8 @@ def _validate(data: dict, where: str = "") -> None:
     for src in data["collector"]["sources"]:
         req(isinstance(src, dict) and "name" in src and "type" in src and "url" in src,
             "collector.sources entries need name, type, url")
-    req(isinstance(data["worker"]["threads"], int) and data["worker"]["threads"] >= 1, "worker.threads must be >= 1")
+    # 0 pauses the full lane (Alex 2026-12-01); the lite worker (light/library/archetype lanes) still runs.
+    req(isinstance(data["worker"]["threads"], int) and data["worker"]["threads"] >= 0, "worker.threads must be >= 0")
     tiers = data["tiers"]
     cuts = tiers["score_cutoffs"]
     req(all(isinstance(cuts.get(t), (int, float)) for t in ("S", "A", "B", "C")),

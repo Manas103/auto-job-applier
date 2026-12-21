@@ -12,8 +12,8 @@ The brake (Alex, 2026-10-09: measured in % of the weekly limit, never dollars):
   since local midnight, full-lane stages wait for the next day, so the week is not spent in one day.
 The account reading has no per-project split, so the project's share is estimated from the API-equivalent cost the
 CLI reports for our own runs (pipeline stage_runs plus Smart Apply's costs table), converted at
-`usage.dollars_per_percent`: about $11 to $14 of runs moved the week by 1% in Aug to Oct 2026; the low end is used so
-the estimate errs high. A reading taken before the week's reset counts as 0%.
+`usage.dollars_per_percent`: about $11 to $14 of runs moved the week by 1% in Aug to Oct 2026; measured again on
+2026-12-15 at $19 (the week) to $25 (one evening) per 1%, so 20 is used, still erring high. A reading taken before the week's reset counts as 0%.
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ from typing import Callable
 
 log = logging.getLogger("pipeline.usage")
 
-DEFAULTS = {"enabled": True, "project_cap_pct": 40, "daily_cap_pct": 6, "hard_cap_pct": 70, "dollars_per_percent": 11.0,
+DEFAULTS = {"enabled": True, "project_cap_pct": 40, "daily_cap_pct": 6, "hard_cap_pct": 70, "dollars_per_percent": 20.0,
             "probe_model": "claude-haiku-4-5-20251001", "probe_every_min": 30, "poll_s": 60,
             "smartapply_db": "../Smart Apply/data/smartapply.sqlite3",
             "smartapply_latest": "../Smart Apply/data/usage_latest.json"}

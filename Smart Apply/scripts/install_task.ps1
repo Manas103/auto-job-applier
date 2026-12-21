@@ -3,7 +3,8 @@
 # Windows service (Session 0) could never show a browser window.
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
-$py = (Get-Command pythonw).Source
+$py = "C:\Users\Alex\AppData\Local\Programs\Python\Python312\pythonw.exe"
+if (-not (Test-Path $py)) { $py = (Get-Command pythonw).Source }
 $taskName = "SmartApply"
 
 $action = New-ScheduledTaskAction -Execute $py -Argument "-m smartapply serve --quiet" -WorkingDirectory $root

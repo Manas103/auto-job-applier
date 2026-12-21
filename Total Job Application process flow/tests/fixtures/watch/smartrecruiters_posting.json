@@ -1,0 +1,76 @@
+{
+ "id": "744000166069249",
+ "name": "Information Security Engineering Intern (Detection & Response), Summer 2027",
+ "uuid": "6662d78e-5423-4c62-956b-f6aac5502c2a",
+ "jobId": "0d9cc1ee-855b-46dd-85e0-fee275570d88",
+ "jobAdId": "6310f98a-e5e2-4d64-b104-4ee0289d78e3",
+ "defaultJobAd": true,
+ "refNumber": "REF26589H",
+ "company": {
+  "name": "LinkedIn",
+  "identifier": "LinkedIn3"
+ },
+ "location": {
+  "city": "Sunnyvale",
+  "region": "CA",
+  "country": "us",
+  "address": "1000 W. Maude Ave",
+  "postalCode": "94085",
+  "remote": false,
+  "hybrid": true,
+  "latitude": "37.36883",
+  "longitude": "-122.0363496",
+  "fullLocation": "Sunnyvale, CA, United States"
+ },
+ "releasedDate": "2026-12-08T21:25:38.982Z",
+ "postingUrl": "https://jobs.smartrecruiters.com/LinkedIn3/744000166069249-information-security-engineering-intern-detection-response-summer-2027",
+ "applyUrl": "https://jobs.smartrecruiters.com/LinkedIn3/744000166069249-information-security-engineering-intern-detection-response-summer-2027?oga=true",
+ "referralUrl": "https://jobs.smartrecruiters.com/external-referrals/company/LinkedIn3/publication/6662d78e-5423-4c62-956b-f6aac5502c2a?dcr_ci=LinkedIn3",
+ "jobAd": {
+  "sections": {
+   "companyDescription": {
+    "title": "Company Description",
+    "text": "<p>LinkedIn is the world’s largest professional network, built to create economic opportunity for every member of the global workforce. Our products help people make powerful connections, discover exciting opportunities, build necessary skills, and gain valuable insights every day. We’re also committed to providing transformational opportunities for our own employees by investing in their growth. "
+   },
+   "jobDescription": {
+    "title": "Job Description",
+    "text": "<p><strong>About the team</strong></p><p>LinkedIn's members entrust us with their information every day and we take their security seriously. Our core value of putting our members first powers all the decisions we make, including how we manage and protect the data of our members and customers. We never stop working to ensure LinkedIn is secure.</p><p>The Information Security Detection Engineering "
+   },
+   "qualifications": {
+    "title": "Qualifications",
+    "text": "<p><strong>Basic Qualifications</strong></p><ul><li><p>Currently pursuing a BS or MS in Computer Science, Cyber Security, Information Security, or a related technical field&#xa0;</p></li><li><p>Experience programming in at least one language such as Python, Go, Bash, or Java (coursework, projects, or prior internships count)</p></li><li><p>Foundational knowledge of operating systems (Linux, Window"
+   },
+   "additionalInformation": {
+    "title": "Additional Information",
+    "text": "<div sr-tagline=\"\"></div><p><strong>Equal Opportunity Statement&#xa0;</strong></p><p>We seek candidates with a wide range of perspectives and backgrounds and we are proud to be an equal opportunity employer. LinkedIn considers qualified applicants without regard to race, color, religion, creed, gender, national origin, age, disability, veteran status, marital status, pregnancy, sex, gender express"
+   }
+  }
+ },
+ "active": true,
+ "visibility": "PUBLIC",
+ "industry": {
+  "id": "internet",
+  "label": "Internet"
+ },
+ "function": {
+  "id": "engineering",
+  "label": "Engineering"
+ },
+ "department": {
+  "id": 1713675,
+  "label": "Engineering"
+ },
+ "experienceLevel": {
+  "id": "internship",
+  "label": "Internship"
+ },
+ "typeOfEmployment": {
+  "id": "permanent",
+  "label": "Full-time"
+ },
+ "language": {
+  "code": "en",
+  "label": "English",
+  "labelNative": "English (US)"
+ }
+}

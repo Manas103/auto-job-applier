@@ -12,6 +12,7 @@ linkedin: https://www.linkedin.com/in/alex-doe/
 github: https://github.com/alexdoe-dev
 portfolio: ''
 pronouns: ''
+name_pronunciation: ''
 current_organization: State University
 address:
   street: 123 Main Street
@@ -20,6 +21,7 @@ address:
   state: IL
   state_name: Illinois
   zip: '12345'
+  county: ''
   country: United States of America
   country_code: US
 school:
@@ -38,6 +40,8 @@ school:
   start: 2024-08
   graduation: 2028-05
   level: Bachelor's
+  degree_select: Bachelor's Degree
+  high_school_completed: true
 work_auth:
   authorized_us: true
   sponsorship_required: false
@@ -46,6 +50,8 @@ work_auth:
   itar_us_person: true
   statement: Authorized to work in the U.S. without sponsorship
   citizenship: []
+  applied_for_citizenship: 'No'
+  permanent_resident_since: ''
 experiences:
 - company: Acme Labs
   title: Software Engineer Intern
@@ -127,6 +133,15 @@ defaults:
   driver_license: 'Yes'
   essential_functions: 'Yes'
   travel: 'Yes'
+  spring_start: '2027-01-04'
+  fall_start: '2027-08-23'
+  other_terms_ok: 'Yes'
+  employment_types:
+  - Internship
+  future_consideration: 'Yes'
+  marketing_consent: 'No'
+  met_recruiter_event: 'No'
+  ml_paper_submitted: null
   onsite: 'Yes'
   commute_city: Springfield
   pay_range_ok: 'Yes'
@@ -147,6 +162,19 @@ attestations:
   other_employment: null
   owns_intellectual_property: null
   relatives_employers: []
+  relatives_senior_level: null
+  spouse_or_partner: null
+  currently_employed: null
+# Standing decisions for boxes most forms ask (true = Smart Apply ticks or answers them; false/missing = left for you).
+policy:
+  consent_data_processing: false
+  certify_true: false
+  knockouts_from_profile: true
+  previously_applied_from_records: true
+  e_signature: false
+  agree_terms_arbitration: false
+  interview_recording_consent: false
+  experience_questions_yes: false
 resume_filename: Alex_Doe_Resume.pdf
 native_name: Alex Doe
 transcript_path: ''

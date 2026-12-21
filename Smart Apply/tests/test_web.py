@@ -196,3 +196,68 @@ def test_costs_page_breakdown(server, conn, cfg):
     assert totals["per_app"][0]["company"] == "Acme WD" and totals["per_app"][0]["turns"] == 103
     st, body, _ = _req(srv, "GET", "/costs")
     assert st == 200 and "By purpose" in body and "claude-sonnet-5" in body and "Acme WD" in body
+
+
+def test_trial_review_records_grades_and_lists_misses(server, conn, tmp_path):
+    """Alex, 2026-12-15: every question and answer of the 30 trial jobs, graded, and the wrong ones no check caught."""
+    import json as _json
+    from smartapply import trial_review
+    srv, _ = server
+    wd = tmp_path / "t1"
+    wd.mkdir()
+    aid = db.insert_application(conn, job_id=901, company="Acme", title="SWE Intern", url="https://x", ats="greenhouse",
+                                ats_id="1", role_folder="r", slug="t", workdir=str(wd))
+    db.add_event(conn, aid, "chrome_trial", detail={"n": 1, "ats": "greenhouse", "device": "d", "where": "sa"})
+    (wd / "chrome_snapshot.json").write_text(_json.dumps({"status": "ready_for_review", "fields": [
+        ["q1", "Graduation date", "text", "May 2027"], ["q2", "Phone", "text", "4075550142"]]}))
+    db.add_event(conn, aid, "precheck_model", detail={"problems": [{"field": "Phone", "value": "x", "problem": "typo"}]})
+    st, body, _ = _req(srv, "GET", f"/trial/{aid}")
+    assert st == 200 and "Graduation date" in body and "May 2027" in body and "final check: typo" in body
+    tok = db.get_setting(conn, "csrf_token")
+    st, _, loc = _req(srv, "POST", f"/trial/{aid}/grade", {"csrf": tok, "k_0": "q1", "l_0": "Graduation date",
+                                                         "v_0": "May 2027", "g_0": "wrong", "n_0": "May 2028",
+                                                         "k_1": "q2", "l_1": "Phone", "v_1": "4075550142", "g_1": "wrong"})
+    assert st == 303 and loc == f"/trial/{aid}?saved=1"
+    miss = trial_review.missed(conn, [aid])
+    assert [m["label"] for m in miss] == ["Graduation date"] and miss[0]["notes"] == ["May 2028"]   # Phone was flagged
+    st, body, _ = _req(srv, "GET", "/trial")
+    assert st == 200 and "Wrong answers the checks missed (1)" in body
+
+
+def test_question_answered_blank_means_leave_it_empty(server, conn, cfg, pipeline):
+    """Alex, 2026-12-15: AstraZeneca's adjustments list, he needs none of them; saved with nothing ticked."""
+    from smartapply import questions_inbox
+    from smartapply.models import Question
+    srv, _ = server
+    q = Question("adj", "Please tick the adjustments that would support you", "multiselect", True, ["Extra time", "Captions"])
+    key = questions_inbox.norm_key(q.label)
+    conn.execute("INSERT INTO inbox_questions(key, label, qtype, options, why, status, first_seen, last_seen) "
+                 "VALUES (?,?,?,?,?,?,datetime('now'),datetime('now'))", (key, q.label, "multiselect", '["Extra time", "Captions"]', "x", "open"))
+    tok = db.get_setting(conn, "csrf_token")
+    st, _, loc = _req(srv, "POST", "/questions/answer", {"csrf": tok, "key": key, "scope": "always"})
+    assert st == 303 and "Saved" in urllib.parse.unquote(loc)
+    assert questions_inbox.standing_answer(conn, q) == questions_inbox.LEAVE_BLANK
+    q2 = Question("t", "Anything else?", "text", True)
+    k2 = questions_inbox.norm_key(q2.label)
+    conn.execute("INSERT INTO inbox_questions(key, label, qtype, options, why, status, first_seen, last_seen) "
+                 "VALUES (?,?,?,?,?,?,datetime('now'),datetime('now'))", (k2, q2.label, "text", "[]", "x", "open"))
+    st, _, loc = _req(srv, "POST", "/questions/answer", {"csrf": tok, "key": k2, "scope": "always"})
+    assert "No answer given" in urllib.parse.unquote(loc)            # an empty text box alone is not an answer
+    _req(srv, "POST", "/questions/answer", {"csrf": tok, "key": k2, "scope": "always", "blank": "1"})
+    assert questions_inbox.standing_answer(conn, q2) == questions_inbox.LEAVE_BLANK
+
+
+def test_trial_document_lists_every_question_and_answer(conn, tmp_path):
+    """Alex, 2026-12-15: a document to read through, not a form to fill in."""
+    import json as _json
+    from smartapply import trial_review
+    wd = tmp_path / "t2"
+    wd.mkdir()
+    aid = db.insert_application(conn, job_id=902, company="Acme", title="SWE Intern", url="https://x", ats="workday",
+                                ats_id="1", role_folder="r", slug="t2", workdir=str(wd))
+    (wd / "questions.json").write_text(_json.dumps([{"id": "a", "label": "Are you a U.S. Person?", "type": "select",
+                                                    "required": True}, {"id": "b", "label": "Resume", "type": "file"}]))
+    (wd / "answers.json").write_text(_json.dumps({"answers": [{"question_id": "a", "value": "Yes", "source": "profile"},
+                                                             {"question_id": "b", "value": "__resume__", "source": "profile"}]}))
+    doc = trial_review.document_html(conn, [aid])
+    assert "1.1" in doc and "Are you a U.S. Person?" in doc and "your profile" in doc and "role&#x27;s resume PDF" in doc

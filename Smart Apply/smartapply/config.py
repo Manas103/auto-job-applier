@@ -10,9 +10,9 @@ from typing import Any
 from .paths import PROJECT_ROOT, expand, local_app_dir
 
 DEFAULTS: dict[str, Any] = {
-    "pipeline_root": str(PROJECT_ROOT.parent / "Total Job Application process flow"),
+    "pipeline_root": r"C:\Users\Alex\Downloads\Auto Job Applier\Total Job Application process flow",
     "pipeline_dashboard": "http://127.0.0.1:8765",
-    "archon_env": "mail.env",   # optional .env with GMAIL_ADDRESS / GMAIL_APP_PASSWORD (read-only IMAP); never commit it
+    "archon_env": r"C:\Users\Alex\Downloads\Archon v2\.env",
     "data_dir": "data",
     "profile_path": "profile.yaml",
     "dashboard": {"host": "127.0.0.1", "port": 8770},
@@ -24,9 +24,10 @@ DEFAULTS: dict[str, Any] = {
         "extra_args": [],
     },
     "claude": {
-        "cmd": ["claude"],
+        "cmd": [r"C:\Users\Alex\.local\bin\claude.exe"],
         "answers_model": "claude-opus-5-5",
         "agent_model": "claude-sonnet-5",
+        "audit_model": "claude-sonnet-5",     # the answer check (audit.py)
         "max_budget_usd": None,
         "answers_max_turns": 40,
         "agent_max_turns": 120,
@@ -42,6 +43,17 @@ DEFAULTS: dict[str, Any] = {
     },
     "batch": {"size": 5, "single_page_last": True, "include_agent": True},
     "guard": {"ttl_ms": 60000, "heartbeat_s": 20},
+    # a fill that stopped only on controls its adapter could not operate gets one browser-agent pass (filler._maybe_rescue)
+    # Alex 2026-12-04: a problem the last check before Submit names gets one cleanup-agent fix and a re-check
+    # instead of a hold; doubtful notes on skills, education and work history too. Counted apart from rescue.ab.
+    "precheck_fix": {"enabled": True, "max_turns": 60, "max_items": 12},
+    "rescue": {"enabled": True, "max_items": 12, "max_turns": 60,
+               # A/B test (Alex 2026-12-03): arm A = the gate above, arm B = the wide cleanup (rescue_ab.py)
+               "ab": {"enabled": True, "per_arm": 15, "wide_max_items": 20, "wide_max_turns": 100}},
+    # submitting without review (submit.py): off until an ATS is listed here AND has the measured clean streak
+    "auto_submit": {"enabled_ats": [], "never_ats": ["lever", "workable", "smartrecruiters", "icims"],
+                    "min_clean_streak": 50, "spot_check_every": 10, "max_per_day": 30, "confirm_timeout_s": 60,
+                    "min_confidence": 0.7},
     "mail": {"days": 2, "limit": 50, "wait_timeout_s": 300, "poll_s": 15},
     "log_level": "INFO",
 }

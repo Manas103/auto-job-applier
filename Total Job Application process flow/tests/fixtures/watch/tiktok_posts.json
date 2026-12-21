@@ -1,0 +1,153 @@
+{
+ "code": 0,
+ "data": {
+  "job_post_list": [
+   {
+    "id": "7716788437147207989",
+    "code": "A188922",
+    "title": "Category Management Project Intern (TikTok Shop - US Operation) - 2027 Start",
+    "description": "The US Operations team onboards sellers, drives business growth, improves user experience, and provides operations and sales support in the US market. We are organized into Category Management teams t",
+    "requirement": "Minimum Qualification(s):\n- Currently pursuing a Bachelor's degree with strong interest in Business Administration, Project Management, Marketing, or a related field.\n- Excellent communication and cro",
+    "recruit_type": {
+     "id": "202",
+     "name": null,
+     "en_name": "Intern",
+     "i18n_name": "Intern"
+    },
+    "job_category": {
+     "id": "6704215882479962371",
+     "name": null,
+     "en_name": "Operations",
+     "i18n_name": "Operations",
+     "parent": null
+    },
+    "city_info": {
+     "code": "CT_114",
+     "location_type": 3,
+     "name": null,
+     "en_name": "New York",
+     "i18n_name": "New York",
+     "parent": {
+      "code": "ST_46",
+      "location_type": 2,
+      "name": null,
+      "en_name": "New York",
+      "i18n_name": "New York",
+      "parent": {
+       "code": "CN_6",
+       "location_type": 1,
+       "name": null,
+       "en_name": "United States of America",
+       "i18n_name": "United States of America",
+       "parent": null
+      }
+     }
+    },
+    "tag_list": null,
+    "job_subject": {
+     "id": "7391494724038953254",
+     "name": null,
+     "en_name": "Project Intern",
+     "i18n_name": "Project Intern"
+    },
+    "vacancies": null,
+    "department_info": null,
+    "job_post_info": {
+     "min_salary": null,
+     "max_salary": null,
+     "currency": null,
+     "required_degree": null,
+     "experience": null,
+     "sequence": null,
+     "min_level": null,
+     "max_level": null,
+     "highlight_list": null,
+     "job_post_object_value_list": null,
+     "expiry_time": null
+    },
+    "process_type": null,
+    "channel_online_status": null
+   },
+   {
+    "id": "7670844011885299973",
+    "code": "A130478A",
+    "title": "Data Science Intern (TikTok Integrity and Safety) - 2027 start",
+    "description": "About the Team \nTikTok Live Data Science team is responsible for Live growth, ecosystem and revenue strategy analytical work. We work closely with Algorithm team and Product team. The goal of the team",
+    "requirement": "Minimum Qualifications\n- Currently pursuing a Undergraduate/ Master's in Data Science or a related Data Science discipline. \n- Familiar with common statistical analysis methods, proficient in SQL, Pyt",
+    "recruit_type": {
+     "id": "202",
+     "name": null,
+     "en_name": "Intern",
+     "i18n_name": "Intern"
+    },
+    "job_category": {
+     "id": "6704216224387041544",
+     "name": null,
+     "en_name": "Data analysis",
+     "i18n_name": "Data analysis",
+     "parent": {
+      "id": "6704215864629004552",
+      "name": null,
+      "en_name": "Product",
+      "i18n_name": "Product",
+      "parent": null
+     }
+    },
+    "city_info": {
+     "code": "CT_163",
+     "location_type": 3,
+     "name": null,
+     "en_name": "Singapore",
+     "i18n_name": "Singapore",
+     "parent": {
+      "code": "ST_100785",
+      "location_type": 2,
+      "name": null,
+      "en_name": "Singapore",
+      "i18n_name": "Singapore",
+      "parent": {
+       "code": "CN_25",
+       "location_type": 1,
+       "name": null,
+       "en_name": "Singapore",
+       "i18n_name": "Singapore",
+       "parent": null
+      }
+     }
+    },
+    "tag_list": null,
+    "job_subject": {
+     "id": "7602165701485299973",
+     "name": null,
+     "en_name": "Undergraduate/Master Intern - 2027 Start",
+     "i18n_name": "Undergraduate/Master Intern - 2027 Start"
+    },
+    "vacancies": null,
+    "department_info": null,
+    "job_post_info": {
+     "min_salary": null,
+     "max_salary": null,
+     "currency": null,
+     "required_degree": null,
+     "experience": null,
+     "sequence": null,
+     "min_level": null,
+     "max_level": null,
+     "highlight_list": null,
+     "job_post_object_value_list": null,
+     "expiry_time": null
+    },
+    "process_type": null,
+    "channel_online_status": null
+   }
+  ],
+  "count": 2,
+  "BaseResp": {
+   "StatusMessage": "Success",
+   "StatusCode": 0,
+   "Extra": null
+  }
+ },
+ "message": "ok",
+ "error": null
+}

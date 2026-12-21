@@ -1,0 +1,75 @@
+{
+ "data": {
+  "roleSearch": {
+   "totalCount": 3,
+   "items": [
+    {
+     "roleId": "155539_GS_CAMPUS",
+     "corporateTitle": "Summer Analyst",
+     "jobTitle": "2027 | Americas | New York City Area | FICC and Equities, Sales and Trading | Summer Analyst",
+     "jobFunction": "",
+     "locations": [
+      {
+       "primary": true,
+       "state": "NY",
+       "country": "United States",
+       "city": "New York"
+      }
+     ],
+     "status": "POSTED",
+     "division": "Global Banking & Markets",
+     "educationLevel": null,
+     "startDate": "2026-12-15T15:49:36.294530545Z",
+     "externalSource": {
+      "sourceId": "155539"
+     },
+     "descriptionHtml": "\n<p><b><u>About the program</u></b></p>\n<p>Our Summer Analyst Program is a nine to ten week summer internship for students pursuing a bachelors / graduate degree. You will be fully immersed in our day-to-day activities.</p>\n<p>As a participant, you will:</p>\n<ul><li>Attend orientation where you’ll l"
+    },
+    {
+     "roleId": "169894_GS_CAMPUS",
+     "corporateTitle": "Summer Analyst",
+     "jobTitle": "2027 | APEJ | Singapore | FICC and Equities, Sales and Trading | Summer Analyst",
+     "jobFunction": "",
+     "locations": [
+      {
+       "primary": true,
+       "state": null,
+       "country": "Singapore",
+       "city": null
+      }
+     ],
+     "status": "POSTED",
+     "division": "Global Banking & Markets",
+     "educationLevel": null,
+     "startDate": "2026-12-15T02:07:23.292219607Z",
+     "externalSource": {
+      "sourceId": "169894"
+     },
+     "descriptionHtml": "\n<p><b><u>About the program</u></b></p>\n<p>Our Summer Analyst Program is a nine to ten week summer internship for students pursuing a bachelors / graduate degree. You will be fully immersed in our day-to-day activities.</p>\n<p>As a participant, you will:</p>\n<ul><li>Attend orientation where you’ll l"
+    },
+    {
+     "roleId": "174814_GS_CAMPUS",
+     "corporateTitle": "Seasonal",
+     "jobTitle": "2027 | EMEA | London | Engineering | Apprentice Programme",
+     "jobFunction": "",
+     "locations": [
+      {
+       "primary": true,
+       "state": "Greater London, England",
+       "country": "United Kingdom",
+       "city": "London"
+      }
+     ],
+     "status": "POSTED",
+     "division": "Engineering Division",
+     "educationLevel": null,
+     "startDate": "2026-09-30T23:00:00Z",
+     "externalSource": {
+      "sourceId": "174814"
+     },
+     "descriptionHtml": "\n<div>\n <i><b><u>About the programme</u></b></i>\n</div>\n<div>\n <i> Our Apprentice Programme offers a unique opportunity to kick-start your career while earning a competitive salary and working towards a fully funded degree or professional qualification. You will be fully immersed in our day-to-day a"
+    }
+   ]
+  }
+ }
+}

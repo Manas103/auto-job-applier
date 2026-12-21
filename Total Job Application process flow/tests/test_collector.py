@@ -174,3 +174,23 @@ def test_all_sources_fail(monkeypatch, fixtures_dir, cfg, conn, pings):
     _patch_sources(monkeypatch, fixtures_dir, fail={"simplify", "vanshb03", "speedyapply"})
     rep = collector.run_collect(conn, cfg, tier2=False)
     assert len(rep.errors) == 3 and rep.new == 0
+
+
+def test_fresh_job_is_approved_on_discovery_without_a_ping(monkeypatch, cfg, conn, pings, tmp_path):
+    from pipeline import fresh
+    from pipeline.util import now_iso
+    monkeypatch.setattr(fresh, "PAUSE_FILE", tmp_path / "PAUSE")
+    cfg._data.setdefault("fresh", {}).update({"enabled": True, "auto_tiers": ["S", "A", "B", "C"], "capped_tiers": []})
+    cfg.screen.fetch_jd_before_ping = False
+    url = "https://boards.greenhouse.io/newco/jobs/1"
+    jid = dbmod.insert_job(conn, Listing(source="watch:NewCo", company="NewCo", title="Software Engineer Intern",
+                                         url=url, locations=["Austin, TX"], category="Software",
+                                         terms=["Summer 2027"], degrees=["Bachelor's"]), url, "fnewco")
+    dbmod.update_job(conn, jid, first_seen=now_iso())
+    conn.execute("INSERT OR REPLACE INTO company_scores(company, score, tier, scored_at) VALUES (?,?,?,?)",
+                 ("NewCo", 40, "C", now_iso()))
+    queued: list[int] = []
+    rep = collector.CollectReport()
+    collector.screen_and_ping(conn, cfg, [jid], notify=True, seed=False, report=rep, enqueue=queued.append)
+    assert rep.released == 1 and queued == [jid] and pings == []
+    assert dbmod.job_by_id(conn, jid).state == JobState.APPROVED

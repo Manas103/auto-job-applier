@@ -28,7 +28,7 @@ def _no_em_dash(path: Path) -> None:
 @pytest.mark.parametrize("name", ["IDEAMAKER.md", "RUBRIC.md", "ASSETS.md", "PORTFOLIO.md", "LIBRARY.md", "BUILDER.md", "RECONCILE.md", "CRITIC.md"])
 def test_playbooks_exist_and_clean(name):
     p = PLAYBOOKS / name
-    assert p.exists() and p.stat().st_size > (500 if name == "LIBRARY.md" else 2000)
+    assert p.exists() and p.stat().st_size > 2000
     _no_em_dash(p)
 
 
@@ -39,8 +39,13 @@ def test_rubric_and_assets_content():
     assets = (PLAYBOOKS / "ASSETS.md").read_text(encoding="utf-8")
     portfolio = (PLAYBOOKS / "PORTFOLIO.md").read_text(encoding="utf-8")
     assert len(assets) < 40_000, "ASSETS.md holds only the facts about Alex; the portfolio lives in PORTFOLIO.md"
-    assert re.search(r"^\| [a-z0-9][a-z0-9._-]* \|", portfolio, re.M), "PORTFOLIO.md needs a repo table"
-    assert "## 1. Fixed facts" in assets and "| Name |" in assets
+    for repo in ["lock-free-order-matching-engine", "market-data-tick-capture", "model-validation-alerting", "continuous-batching-inference-server",
+                 "distributed-training-mixed-precision", "guest-segmentation-churn-pipeline", "theme-park-attendance-forecasting",
+                 "yield-management-pricing-simulator", "trade-compliance-monitor", "telemetry-ground-station", "flight-software-test-harness",
+                 "exchange-market-data-decoder", "low-latency-order-matching-engine"]:
+        assert repo in portfolio, repo
+    assert "Prompt-Cache Invalidation Granularity" in assets and "tzarith" in assets
+    assert "permanent resident" in assets and "Feb. 2026 to Jun. 2026" in assets
 
 
 def test_prompts_and_templates():
@@ -65,8 +70,6 @@ def test_root_claude_and_readme():
 
 
 def test_index_parses_ten_rows():
-    if not (PROJECT_ROOT / "roles" / "INDEX.md").exists():
-        pytest.skip("no roles/INDEX.md yet (it is built from your own role folders)")
     rows = index_mod.parse_rows((PROJECT_ROOT / "roles" / "INDEX.md").read_text(encoding="utf-8"))
     assert len(rows) >= 10
     names = [r.name for r in rows]
@@ -92,7 +95,7 @@ def test_index_exemplars_and_append(cfg):
 @pytest.mark.real_latex
 def test_templates_compile(cfg, tmp_path):
     import json
-    real = json.loads((PROJECT_ROOT / "config.json" if (PROJECT_ROOT / "config.json").exists() else PROJECT_ROOT / "config.example.json").read_text(encoding="utf-8"))["verify"]
+    real = json.loads((PROJECT_ROOT / "config.json").read_text(encoding="utf-8"))["verify"]
     cfg.verify.pdflatex, cfg.verify.pdfinfo = real["pdflatex"], real["pdfinfo"]
     if not (tool_available(cfg.verify.pdflatex) and tool_available(cfg.verify.pdfinfo)):
         pytest.skip("no pdflatex")

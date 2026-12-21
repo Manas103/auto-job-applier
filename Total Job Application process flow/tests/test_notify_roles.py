@@ -30,7 +30,8 @@ def test_toast_xml(cfg, conn):
     job = _job(conn)
     xml = notify.build_toast_xml(job, cfg)
     root = ET.fromstring(xml)
-    assert root.tag == "toast" and root.get("scenario") == "reminder"
+    # short, self-dismissing toasts (Alex, 2026-12-02): never the persistent "reminder" scenario
+    assert root.tag == "toast" and root.get("scenario") is None and root.get("duration") == "short"
     actions = root.find("actions").findall("action")
     assert len(actions) == 2
     yes, no = actions

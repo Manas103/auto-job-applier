@@ -132,7 +132,7 @@ def scan_em_dashes(text: str, fname: str, *, is_tex: bool) -> list[Failure]:
 
 
 _GRAD_LINE = re.compile(r"GPA|Graduat|Expected|B\.S\.|Bachelor|M\.S\.|Master|BCS|Average|Availab|Coursework", re.I)
-_REAL_ARTIFACT_LINE = re.compile(r"arXiv|Preprint|Present", re.I)
+_REAL_ARTIFACT_LINE = re.compile(r"arXiv|Preprint|Research Paper|Open-Source Benchmark|Present", re.I)
 
 
 def scan_dates(tex: str, fname: str, today: date, allowed_future: set[str], *, strict_current_month: bool = True,

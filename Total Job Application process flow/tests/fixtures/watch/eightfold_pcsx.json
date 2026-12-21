@@ -1,0 +1,88 @@
+{
+ "status": 200,
+ "error": {
+  "message": "",
+  "body": ""
+ },
+ "data": {
+  "positions": [
+   {
+    "id": 446722673371,
+    "displayJobId": "3100852",
+    "name": "FY27 Intern - T - Level Placement,  Farnborough",
+    "locations": [
+     "Farnborough, United Kingdom"
+    ],
+    "standardizedLocations": [
+     "Farnborough, England, GB"
+    ],
+    "postedTs": 1797206400,
+    "solrScore": null,
+    "stars": 0,
+    "department": "Interim Intern",
+    "creationTs": 1797206400,
+    "isHot": 0,
+    "workLocationOption": "onsite",
+    "locationFlexibility": null,
+    "atsJobId": "3100852",
+    "positionUrl": "/careers/job/446722673371"
+   },
+   {
+    "id": 446722688335,
+    "displayJobId": "3100898",
+    "name": "Mixed Signal Mask Layout Engineering Intern",
+    "locations": [
+     "Tijuana, Baja California, Mexico"
+    ],
+    "standardizedLocations": [
+     "Tijuana, B.C., MX"
+    ],
+    "postedTs": 1797206400,
+    "solrScore": null,
+    "stars": 0,
+    "department": "Interim Intern",
+    "creationTs": 1797206400,
+    "isHot": 0,
+    "workLocationOption": "onsite",
+    "locationFlexibility": null,
+    "atsJobId": "3100898",
+    "positionUrl": "/careers/job/446722688335"
+   },
+   {
+    "id": 446722688529,
+    "displayJobId": "3100906",
+    "name": "FY27 Intern - Qualcomm SoC Engineering Internship",
+    "locations": [
+     "Tijuana, Baja California, Mexico"
+    ],
+    "standardizedLocations": [
+     "Tijuana, B.C., MX"
+    ],
+    "postedTs": 1797206400,
+    "solrScore": null,
+    "stars": 0,
+    "department": "Interim Intern",
+    "creationTs": 1797206400,
+    "isHot": 0,
+    "workLocationOption": "onsite",
+    "locationFlexibility": null,
+    "atsJobId": "3100906",
+    "positionUrl": "/careers/job/446722688529"
+   }
+  ],
+  "filterDef": {},
+  "count": 126,
+  "sortBy": "timestamp",
+  "appliedFilters": {},
+  "debug": {},
+  "savedSearchMetadata": {
+   "savedSearchParamsHash": null,
+   "isSavedSearchActive": false
+  },
+  "resultsMetaData": {
+   "usedFuzzSearch": false,
+   "mocTitle": null
+  }
+ },
+ "metadata": null
+}

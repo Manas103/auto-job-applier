@@ -42,7 +42,8 @@ def _line2(job: Job) -> str:
 
 def build_toast_xml(job: Job, cfg: Config) -> str:
     token = job.decide_token or ""
-    toast = ET.Element("toast", {"scenario": "reminder", "duration": "long", "activationType": "protocol",
+    # short and self-dismissing (Alex, 2026-12-02); missed ones stay in the Action Center
+    toast = ET.Element("toast", {"duration": "short", "activationType": "protocol",
                                  "launch": job_url(cfg, job.id)})
     visual = ET.SubElement(toast, "visual")
     binding = ET.SubElement(visual, "binding", {"template": "ToastGeneric"})

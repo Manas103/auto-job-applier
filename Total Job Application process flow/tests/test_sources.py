@@ -62,7 +62,7 @@ def test_non_software_disciplines_are_not_labelled_software():
                   "WDI Civil Engineering Intern, Springfield, Spring 2027",
                   "Intern - Process Quality Engineering",
                   "Process Engineering Co-op",
-                  "Disneyland Facilities Mechanical Engineering Intern"):
+                  "Initechland Facilities Mechanical Engineering Intern"):
         assert normalize_category("", title) == "Engineering (other)", title
 
     for title in ("Intern - Marketing Analytics",
@@ -174,3 +174,17 @@ def test_ashby(monkeypatch, fixtures_dir):
     assert items[0].ats_id == "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d" and "PhD" in items[0].jd_text
     assert ashby.get_job_text("ashbylabs", "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d").startswith("We are looking")
     assert ashby.get_job_text("ashbylabs", "missing") is None
+
+
+def test_company_board_non_software_titles_stay_out():
+    """2026-12-15: whole company boards (no category) let these through as Software/AI and they were auto-approved."""
+    for title in ("Compressor Design Engineer Intern", "Equipment Engineering Intern", "Controls Engineering Intern",
+                  "Creative Assistant Intern, Prime Video & Amazon MGM Studios Summer 2027",
+                  "AI Ecosystem Sales Associate Intern", "Platform Campaign Intern (TikTok Shop - Operations Center)",
+                  "Data Center Infrastructure Engineer Intern, Summer 2027 - East", "Product Design Intern (TikTok-Design)",
+                  "Engineering Program Management Undergrad Internships", "Trading Operations Co-op with Drexel University",
+                  "2027 - AI and People Transformation Intern, NYC", "Summer 2027 Engineering Internship, Manufacturing"):
+        assert normalize_category("", title) not in ("Software", "AI/ML/Data", "Quant"), title
+    for title in ("Network Development Engineer Intern, 2027 Summer", "Cyber Operations Intern", "iOS Engineer Intern",
+                  "Security Engineer Intern, 2027 Summer U.S.", "Machine Learning Engineer Intern (Search Ads)"):
+        assert normalize_category("", title) in ("Software", "AI/ML/Data"), title

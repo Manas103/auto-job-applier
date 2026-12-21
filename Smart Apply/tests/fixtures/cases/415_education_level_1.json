@@ -1,0 +1,29 @@
+{
+ "app_id": 415,
+ "company": "Applied Materials",
+ "why": "must not break: pursuing or completed = Bachelor's",
+ "question": {
+  "id": "primaryQuestionnaire--a386fa8de65b1001b22c20de7f4e0003",
+  "label": "What is the highest level of education you are pursuing or have completed?",
+  "type": "select",
+  "required": true,
+  "options": [
+   "Secondary school/High School/ GED",
+   "Technical or vocation diploma",
+   "Associate degree",
+   "Bachelor's degree",
+   "Master's degree (non-MBA)",
+   "Master's in Business Administration (MBA)",
+   "Doctorate (PhD, EdD, etc.)"
+  ],
+  "section": "questions"
+ },
+ "job": {
+  "title": "Data Analyst Intern",
+  "company": "Applied Materials",
+  "locations": "[\"Santa Clara, CA\"]",
+  "jd_text": "Who We Are\n\nApplied Materials is the global leader in materials science and engineering solutions that are at the foundation of virtually every new semiconductor chip and advanced display in the world. The equipment that we create and service is essential to advancing AI and accelerating the commercialization of next-generation semiconductor chips. Join us and push the boundaries of materials science and engineering in a company at the foundation of the electronics industry. The work we do together advances the world’s technology.\n\nWhat We Offer\n\nLocation:\nSanta Clara,CA\n\nYou’ll benefit from a supportive work culture that encourages you to learn, develop, and grow your career as you take on challenges and drive innovative solutions for our customers. We empower our team to push the boundaries of what is possible—while learning every day in a supportive leading global company. Visit our Careers website to learn more.\n\nAt Applied Materials, we care about the health and wellbeing of our employees. We’re committed to providing programs and support that encourage personal and professional growth and care for you at work, at home, or wherever you may go. Learn more about our benefits .\n\nTEAM OVERVIEW:\n\nYou will be supporting the AGS (Applied Global Services) Sourcing organization. Our team of Supplier Account Managers work with strategic, external suppliers to support Applied Material’s needs for parts and material across multiple commodities, excelling in Cost, Lead-Time and Quality.\n\nKEY RESPONSIBILITIES:\n\nHistorical Spend data by part number, commodity, supplier, etc\n\nPlanning Forecast data by part number, commodity, supplier, etc\n\nAnalyzing data from a financial perspective (Purchase Price Variance, Cost, Spend, Revenue, etc)\n\nUsing Excel to summarize data by Supplier, Commodity, Account Manager Creating summarized tables, charts, graphs in MS Excel Creating Powerpoint slides summarizing the analyzed data with visual graphs, key bullets, takeaways\n\nCommunicating with Account Managers for their input on key variances in cost, spend\n\nTECHNICAL SKILLS:\n\nHeavily proficient in MS Excel – Vlookups, Pivot Tables, Automated functions, Calculations and development of Cost models\n\nProficient in MS Powerpoint – Creating slides with visual charts, graphs, key takeaways\n\nKnowledge of MS Access / User interfaces to various databases is a plus\n\nREQUIREMENTS/EDUCATION:\n\nBachelors Degree in Business, Finance, Management Information Systems\n\n3.0 or above GPA preferred\n\nKnowledge of Supply Chain processes is a plus\n\nApplications will be reviewed on a rolling basis. Please apply by November 30, 2026. Note: This position may close early based on application volume or candidate selection.\n\nAdditional Information\n\nTime Type:\nFull time\n\nEmployee Type:\nIntern / Student\n\nTravel:\nNo\n\nRelocation Eligible:\nNo\n\nThe salary offered to a selected candidate will be based on multiple factors including location, hire grade, job-related knowledge, skills, experience, and with consideration of internal equity of our current team members. In addition to a comprehensive benefits package, candidates may be eligible for other forms of compensation such as participation in a bonus and a stock award program, as applicable.\n\nFor all sales roles, the posted salary range is the Target Total Cash (TTC) range for the role, which is the sum of base salary and target bonus amount at 100% goal achievement.\n\nApplied Materials is an Equal Opportunity Employer. Qualified applicants will receive consideration for employment without regard to race, color, national origin, citizenship, ancestry, religion, creed, sex, sexual orientation, gender identity, age, disability, veteran or military status, or any other basis prohibited by law.\n\nIn addition, Applied endeavors to make our careers site accessible to all users. If you would like to contact us regarding accessibility of our website or need assistance completing the application process, please contact us via e-mail at Accommodations_Program@amat.com, or by calling our HR Direct Help Line at 877-612-7547, option 1, and following the prompts to speak to an HR Advisor. This contact is for accommodation requests only and cannot be used to inquire about the status of applications.",
+  "date_posted": "2026-11-28"
+ },
+ "expect": "Bachelor's degree"
+}

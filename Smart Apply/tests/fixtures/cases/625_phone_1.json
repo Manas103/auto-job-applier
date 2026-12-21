@@ -1,0 +1,20 @@
+{
+ "app_id": 625,
+ "company": "CareBridge",
+ "why": "texting question asking for the number got Yes (2026-12-16)",
+ "question": {
+  "id": "primaryQuestionnaire--b28b06052b0810015e8f9ffd1f570000",
+  "label": "We use texting to communicate throughout the process, what is your preferred mobile phone number for contact? (Please use this format (xxx) xxx-xxxx). Please note messaging rates may apply.",
+  "type": "textarea",
+  "required": true,
+  "options": [],
+  "section": "questions"
+ },
+ "job": {
+  "title": "Engineering Intern",
+  "company": "CareBridge",
+  "locations": "[\"Indianapolis, IN\", \"Richmond, VA\", \"Chicago, IL\", \"Mason, OH\", \"Atlanta, GA\"]",
+  "date_posted": "2026-12-04"
+ },
+ "expect": "(555) 010-0100"
+}

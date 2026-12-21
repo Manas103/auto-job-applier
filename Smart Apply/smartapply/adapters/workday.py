@@ -41,8 +41,23 @@ from ..util import read_json
 from .base import Adapter, log
 
 ATS = "workday"
+
+# Workday refuses text containing these ("Contains illegal characters < > [ ] \" { } \\"), which stopped
+# Cisco AI Researcher (2026-11-21) on a role description quoting the paper's title.
+_WD_ILLEGAL = str.maketrans({'"': "'", "[": "(", "]": ")", "{": "(", "}": ")", "\\": "/", "<": "", ">": ""})
+
+
+def workday_safe(text: str | None) -> str | None:
+    return text.translate(_WD_ILLEGAL) if isinstance(text, str) else text
 # _dropdown sentinel: take best_how_heard of the listed options instead of a named value
 _BEST_HEARD = "<best how heard>"
+
+
+class _Exact(str):
+    """A row candidate matched only exactly (never by a close match)."""
+
+
+_EXACT_BACHELOR = _Exact("Bachelor")
 
 PAGE_IDS = {
     "applyFlowMyInfoPage": "my_information", "contactInformationPage": "my_information",
@@ -76,8 +91,30 @@ FIELD_JS = """() => [...document.querySelectorAll('[data-automation-id^="formFie
             value: ctl ? (ctl.type === 'password' ? (ctl.value ? '***' : '') : (ctl.value || ctl.innerText || '').trim().slice(0, 80)) : '',
             radios: [...e.querySelectorAll('input[type=radio]')].map(x => ((x.labels && x.labels[0]) ? x.labels[0].innerText : x.value).trim()),
             checked: !!e.querySelector('input:checked') || !!e.querySelector('[data-automation-id=selectedItem]'),
+            checkboxes: e.querySelectorAll('input[type=checkbox]').length,
             error: /Error:/i.test(e.innerText) };
 })"""
+
+
+def _skill_norm(x: str) -> str:
+    return re.sub(r"[^a-z0-9+#]+", " ", (x or "").lower()).strip()
+
+
+def skill_matches(option: str, skill: str) -> bool:
+    """A tenant's skill option that is the resume skill: exact, the name before a bracket ("Python (Programming
+    Language)"), the abbreviation in the bracket ("Structured Query Language (SQL)"), or the skill plus a generic
+    tail ("Python Programming"). Exact-only matching left four applications with "C" as their one skill
+    (Hartford, Bloomberg, Simons, Tokio Marine, 2026-12-03)."""
+    want = _skill_norm(skill)
+    if not want:
+        return False
+    head = _skill_norm(re.sub(r"\s*\([^)]*\)\s*$", "", option))
+    paren = re.search(r"\(([^)]*)\)\s*$", option or "")
+    # the bracket's abbreviation counts only from three characters ("SQL", "CI/CD"): a two-letter one is anything
+    # ("CD" = Circular Dichroism, "CI" = Collective Intelligence, 2026-12-16)
+    if head == want or (paren and _skill_norm(paren.group(1)) == want and len(re.sub(r"\W", "", want)) >= 3):
+        return True
+    return bool(re.fullmatch(re.escape(want) + r" (programming|programming language|language|framework|library)", head))
 
 
 class WorkdayAdapter(Adapter):
@@ -216,7 +253,46 @@ class WorkdayAdapter(Adapter):
         # draft exists; it is continued from Candidate Home exactly like "Something went wrong".
         if re.search(r"/apply(/|$|\?)", page.url) and page.locator('[data-automation-id="navigationItem-Candidate Home"]').count()                 and not page.locator('[data-automation-id^="formField-"], [data-automation-id=progressBar]').count():
             return "error"
+        if self._posting_closed():
+            return "closed"
+        # Signed out, on /applyManually, and the body is empty but for the header's Sign In button (2026-11): the
+        # account step opens the sign-in dialog from that button
+        if self._visible("[data-automation-id=utilityButtonSignIn]") \
+                and not self._visible('[data-automation-id^="formField-"], [data-automation-id=progressBar]'):
+            return "account"
         return "unknown"
+
+    CLOSED_RX = re.compile(r"no longer accepting|no longer (available|open|active)|posting (is |has been )?closed|"
+                           r"(job|position|requisition|posting) (has been|is) (closed|filled)|"
+                           r"(page|job) you are (looking for|trying to (access|apply))[^.]{0,40}(doesn't|does not|no longer) exist", re.I)
+
+    def _posting_closed(self) -> str:
+        """The job page's own words when the posting is closed (only asked when no known page matched)."""
+        try:
+            txt = self.page.locator("body").inner_text(timeout=3000)
+        except Exception:  # noqa: BLE001
+            return ""
+        m = self.CLOSED_RX.search(txt or "")
+        if not m:
+            return ""
+        a, b = max(0, m.start() - 60), min(len(txt), m.end() + 60)
+        return re.sub(r"\s+", " ", txt[a:b]).strip()
+
+    def _open_auth_dialog(self) -> None:
+        """A signed-out page with only the header's Sign In button: open the sign-in dialog through Actions."""
+        if self._visible("[data-automation-id=signInContent], [data-automation-id=SignInWithEmailButton]"):
+            return
+        btn = self.page.locator("[data-automation-id=utilityButtonSignIn]")
+        try:
+            if not (btn.count() and btn.first.is_visible()):
+                return
+        except Exception:  # noqa: BLE001
+            return
+        self.act.click(btn.first)
+        deadline = time.time() + 10.0
+        while time.time() < deadline and not self._visible(
+                "[data-automation-id=signInContent], [data-automation-id=SignInWithEmailButton]"):
+            self.page.wait_for_timeout(300)
 
     def _something_went_wrong(self) -> bool:
         try:
@@ -333,7 +409,21 @@ class WorkdayAdapter(Adapter):
 
     def _text(self, w: Locator, value: str) -> str:
         ctl = w.locator("textarea, input:not([type=hidden]):not([type=file]):not([type=radio]):not([type=checkbox])").first
-        return self.act.fill(ctl, value)
+        # Baird (2026-12-02): a questionnaire textarea showed "3.70" yet Next said "required and must have a value"
+        # on every refill; the box only counts a change it saw, so a box already holding the value is cleared first
+        # and the change is announced with change + blur
+        try:
+            if ctl.input_value(timeout=3000) == value:
+                self.act.fill(ctl, "")
+        except Exception:  # noqa: BLE001
+            pass
+        observed = self.act.fill(ctl, value)
+        try:
+            ctl.dispatch_event("change")
+            ctl.dispatch_event("blur")
+        except Exception:  # noqa: BLE001
+            pass
+        return observed
 
     def _dropdown(self, w: Locator, wanted: str, *, fallback_decline: bool = False, exact: bool = False) -> str:
         btn = w.locator("button[aria-haspopup=listbox]").first
@@ -361,10 +451,17 @@ class WorkdayAdapter(Adapter):
             raise LookupError("dropdown did not open")
         opts = listbox.locator("[role=option]")
         labels = [opts.nth(i).inner_text().strip() for i in range(opts.count())]
+        # Some tenants open the list with only the "Select One" placeholder and load the rest a moment later
+        # (Medtronic gender and languages, GE Vernova veteran status, 2026-10-27)
+        for _ in range(12):
+            if any(not re.fullmatch(r"select one|--", x, re.I) for x in labels):
+                break
+            self.page.wait_for_timeout(500)
+            labels = [opts.nth(i).inner_text().strip() for i in range(opts.count())]
         if wanted == _BEST_HEARD:
             picked = best_how_heard(labels)
         else:
-            picked = _exact_in(labels, wanted) if exact else match_option(labels, wanted)
+            picked = _exact_in(labels, wanted) if exact else match_option(_no_other_degree(labels, wanted), wanted)
         if picked is None and fallback_decline:
             picked = _decline_like(labels)
         if picked is None:
@@ -372,7 +469,41 @@ class WorkdayAdapter(Adapter):
             raise LookupError(f"no option matches {wanted!r} among {labels[:10]}")
         self.act.click(opts.nth(labels.index(picked)))
         self.page.wait_for_timeout(150)
-        return btn.inner_text().strip()
+        got = btn.inner_text().strip()
+        placeholder = re.compile(r"select one|--|", re.I)
+        if placeholder.fullmatch(got) and not placeholder.fullmatch(picked):
+            # the pick did not stick and the button still reads "Select One" (2026-11): reopen and pick once more
+            self.page.wait_for_timeout(400)
+            got = btn.inner_text().strip()
+            if placeholder.fullmatch(got):
+                self._close_popups()
+                self.act.click(btn)
+                again = None
+                deadline = time.time() + 4.0
+                while time.time() < deadline and again is None:
+                    self.page.wait_for_timeout(150)
+                    all_lb = self.page.locator("[role=listbox]")
+                    for i in range(all_lb.count() - 1, -1, -1):
+                        try:
+                            if all_lb.nth(i).is_visible() and all_lb.nth(i).locator("[role=option]").count():
+                                again = all_lb.nth(i)
+                                break
+                        except Exception:  # noqa: BLE001
+                            continue
+                if again is not None:
+                    opts2 = again.locator("[role=option]")
+                    labels2 = [opts2.nth(i).inner_text().strip() for i in range(opts2.count())]
+                    if picked in labels2:
+                        self.act.click(opts2.nth(labels2.index(picked)))
+                        self.page.wait_for_timeout(300)
+                    else:
+                        self.page.keyboard.press("Escape")
+                got = btn.inner_text().strip()
+                if placeholder.fullmatch(got):
+                    # report the read-back; "" makes every caller treat the field as not filled
+                    self.report.notes.append(f"dropdown: picked {picked!r} twice, it still reads {got!r}")
+                    return ""
+        return got
 
     def _radio(self, w: Locator, wanted: str, *, fallback_decline: bool = False) -> str:
         self._close_popups()
@@ -440,13 +571,27 @@ class WorkdayAdapter(Adapter):
         inp = w.locator("input[placeholder=Search], [data-automation-id=searchBox], input:not([type=hidden])").first
         self.act.fill(inp, wanted, slow=True)
         opts = self.page.locator("[data-automation-id=promptOption]")
+        idx: dict[str, int] = {}
+        try:
+            own = w.element_handle()
+        except Exception:  # noqa: BLE001
+            own = None
 
         def _labels() -> list[str]:
+            # Only this prompt's open list counts, as in _pick_source: picked pills in other wrappers are promptOptions
+            # too (the skill tags were read as schools, the phone code "United States of America (+1)" as a source,
+            # 2026-11). The click index comes from `idx`, since filtered rows used to shift it onto the wrong option.
             try:
-                got = [opts.nth(i).inner_text().strip() for i in range(min(opts.count(), 150))]
+                got = opts.evaluate_all("""(es, own) => es.slice(0, 200).map(e => {
+                    const ff = e.closest('[data-automation-id^=formField]');
+                    return ((ff && ff !== own) || e.offsetParent === null) ? '' : e.innerText.trim(); })""", own)
             except Exception:  # noqa: BLE001
                 got = []
-            return [x for x in got if x and not re.match(r"^(partial list|search results|\d+ items?|no matches|all$)", x, re.I)]
+            idx.clear()
+            for i, x in enumerate(got):
+                if x and x not in idx and not re.match(r"^(partial list|search results|\d+ items?|no matches|all$)", x, re.I):
+                    idx[x] = i
+            return list(idx)
 
         # Prompts with a long list (schools, fields of study, phone codes) only search on Enter: the typed text
         # alone shows the category tree ("Partial List", "All"). Enter here is inside a form-less search box.
@@ -474,35 +619,63 @@ class WorkdayAdapter(Adapter):
             while time.time() < deadline:
                 self.page.wait_for_timeout(400)
                 labels = _labels()
-                picked = match_option(labels, wanted) if labels else None
+                picked = match_option(_no_other_degree(labels, wanted), wanted) if labels else None
                 if picked:
                     break
         if picked is None and labels and len(wanted.split()) > 1:
             # taxonomy lists (Field of Study: "Computer and Information Sciences" for "Computer Science")
             first = wanted.split()[0].lower()
-            picked = next((x for x in labels if x.lower().startswith(first)), None)
+            picked = next((x for x in _no_other_degree(labels, wanted) if x.lower().startswith(first)), None)
         if picked is None and labels:
             # two-level prompts (How did you hear: category -> detail): open the first category and search again
             cat = next((x for x in labels if re.search(r"job board|online|social|website|other", x, re.I)), None)
             if cat and not multi:
-                self.act.click(opts.nth(labels.index(cat)))
+                self.act.click(opts.nth(idx[cat]))
                 self.page.wait_for_timeout(600)
-                labels2 = [opts.nth(i).inner_text().strip() for i in range(min(opts.count(), 60))]
+                labels2 = _labels()
                 picked2 = match_option(labels2, wanted)
                 if picked2:
-                    self.act.click(opts.nth(labels2.index(picked2)))
+                    self.act.click(opts.nth(idx[picked2]))
                     self.page.wait_for_timeout(200)
                     self._close_popups()
                     return picked2
+        if picked is None and len(wanted.split()) > 2:
+            # GE Aerospace (2026-10-20): searching "State University" listed only its colleges, "SU" found it.
+            # Search the initials once and accept only the exact name.
+            initials = "".join(x[0] for x in wanted.split() if x.lower() not in ("of", "the", "and", "at", "for", "in")).upper()
+            try:
+                self.act.fill(inp, initials, slow=True)
+                self.act.press_search(inp)
+                deadline = time.time() + 8.0
+                while time.time() < deadline and picked is None:
+                    self.page.wait_for_timeout(400)
+                    picked = _exact(_labels())
+                labels = _labels() if picked else labels
+            except Exception as e:  # noqa: BLE001
+                log.debug("initials search %r: %s", initials, e)
         if picked is None:
             self.page.keyboard.press("Escape")
             raise LookupError(f"no prompt option matches {wanted!r} (got {labels[:6]})")
+        # Sierra Space (2026-12-02): a school list with no SU ends in "Other > Alabama" ... "Other > Wyoming";
+        # "Other" took "Other > Idaho". Take the school's own state.
+        if wanted.strip().lower() == "other" and any(re.match(r"\s*other\s*>", x, re.I) for x in labels):
+            st = {"FL": "Florida", "IL": "Illinois"}.get(self.profile.school.state, self.profile.school.state)
+            mine = next((x for x in labels if re.match(rf"\s*other\s*>\s*{re.escape(st)}\s*$", x, re.I)), None)
+            if mine is None:
+                self.page.keyboard.press("Escape")
+                raise LookupError(f"no 'Other > {st}' option (got {labels[:6]})")
+            picked = mine
         if _exact([picked]) is None:
             if exact:   # a later candidate may match exactly ("Computer and Information Science" on HP's list)
                 self.page.keyboard.press("Escape")
                 raise LookupError(f"no exact option {wanted!r} (closest {picked!r})")
             self.report.notes.append(f"{wanted!r}: no exact option, picked {picked!r} from {labels[:15]}")
-        self.act.click(opts.nth(labels.index(picked)))
+        if picked not in idx or labels != list(idx):
+            labels = _labels()       # idx must describe the list the pick came from
+        if picked not in idx:
+            self.page.keyboard.press("Escape")
+            raise LookupError(f"prompt option {picked!r} vanished from the list")
+        self.act.click(opts.nth(idx[picked]))
         self.page.wait_for_timeout(500)
         after = _labels()
         if after and picked not in after and after != labels:
@@ -526,7 +699,7 @@ class WorkdayAdapter(Adapter):
                 raise LookupError(f"no fitting entry under {picked!r}")
             # (DraftKings, 2026-10-01: "Job Boards" lists only named boards, no "Other"; its "Career Site" is true)
             if sub:
-                self.act.click(opts.nth(after.index(sub)))
+                self.act.click(opts.nth(idx[sub]))
                 self.page.wait_for_timeout(250)
                 self._close_popups()
                 return sub
@@ -572,13 +745,20 @@ class WorkdayAdapter(Adapter):
             while time.time() < deadline and not got:
                 self.page.wait_for_timeout(300)
                 got = _labels()
+            # the list renders in pieces (NVIDIA, 2026-12-02: read as 2 of its 6 categories); wait until it stops growing
+            for _ in range(6):
+                self.page.wait_for_timeout(350)
+                more = _labels()
+                if len(more) <= len(got):
+                    break
+                got = more
             return got
 
         # a category can hold only named programs the candidate never attended (Kensho, 2026-10-13: "Campus
         # Recruiting Event" > "Wall Street Bound"); then back out and try the next best category
         tried: set[str] = set()
         labels = _open_top()
-        for _attempt in range(3):
+        for _attempt in range(5):
             left = [x for x in labels if x not in tried]
             # a top level of bare folders (Adobe, 2026-10-13: "Adobe Source", "Contingent Worker-Specific") ranks
             # nothing; open the generic source folder and rank inside it
@@ -596,6 +776,12 @@ class WorkdayAdapter(Adapter):
                     self._close_popups()
                     return choice
                 after = _labels()
+                for _ in range(6):
+                    self.page.wait_for_timeout(350)
+                    more = _labels()
+                    if len(more) <= len(after):
+                        break
+                    after = more
                 if not after or after == labels:
                     self._close_popups()
                     return choice if selected.count() else ""
@@ -701,12 +887,20 @@ class WorkdayAdapter(Adapter):
                     out.append("")
         return "/".join(x for x in out if x)
 
-    def _upload(self, w: Locator | None) -> str:
+    def _upload(self, w: Locator | None, path: Path | None = None) -> str:
+        path = path or self.resume_path
         inp = (w.locator("input[type=file]") if w is not None else self.page.locator("input[data-automation-id=file-upload-input-ref], input[type=file]"))
-        self.act.upload(inp, self.resume_path, nth=0)
+        self.act.upload(inp, path, nth=0)
         deadline = time.time() + 20.0
         while time.time() < deadline:
             self.page.wait_for_timeout(500)
+            if w is not None and path != self.resume_path:
+                try:
+                    if w.locator("[data-automation-id=file-upload-successful]").count() or                             path.stem.lower() in w.inner_text().lower():
+                        return path.name
+                except Exception:  # noqa: BLE001
+                    pass
+                continue
             if self._visible("[data-automation-id=file-upload-successful]"):
                 return self.resume_path.name
             if self.page.locator("[data-automation-id=file-upload-error], [data-automation-id=errorMessage]").count():
@@ -717,6 +911,36 @@ class WorkdayAdapter(Adapter):
         except Exception:  # noqa: BLE001
             txt = ""
         return self.resume_path.name if self.resume_path.stem.lower() in txt.lower() else ""
+
+    def _replace_resume(self) -> str:
+        """Delete the attached resume (the item whose name is the resume file) and upload the staged one."""
+        stem = self.resume_path.stem.lower()
+        items = self.page.locator("[data-automation-id=file-upload-item]")
+        target = None
+        for i in range(items.count()):
+            try:
+                if stem in items.nth(i).inner_text().lower():
+                    target = items.nth(i)
+                    break
+            except Exception:  # noqa: BLE001
+                continue
+        if target is None:
+            return ""
+        dels = target.locator("[data-automation-id=delete-file], button[aria-label*=Delete i], button[aria-label*=Remove i]")
+        if not dels.count():
+            return ""
+        self.act.click(dels, nth=0)
+        deadline = time.time() + 10.0
+        while time.time() < deadline:
+            self.page.wait_for_timeout(500)
+            try:
+                if not target.is_visible() or stem not in target.inner_text().lower():
+                    break
+            except Exception:  # noqa: BLE001
+                break
+        else:
+            return ""
+        return self._upload(None)
 
     def _set(self, w: Locator, value: Any, *, kind: str | None = None, fallback_decline: bool = False,
              exact: bool = False) -> str:
@@ -836,6 +1060,7 @@ class WorkdayAdapter(Adapter):
             pass
         return ""
 
+    SIGNIN_AFTER_CREATE = "sign-in form shown after Create"
     VERIFY_RX = re.compile(r"verification (e-?mail|link)|e-?mail has been sent|verify your (e-?mail|account)|check your (e-?mail|inbox)|"
                            r"not (been )?verified|activate your account", re.I)
 
@@ -851,7 +1076,12 @@ class WorkdayAdapter(Adapter):
             pass
         return ""
 
-    def _wait_leave_auth(self, timeout_s: float = 25.0) -> tuple[bool, str]:
+    def _signin_form_only(self) -> bool:
+        """The sign-in form, not the create form (no Verify Password box, no Create Account button shown)."""
+        return self._on_signin_form() and not self._visible(
+            "[data-automation-id=verifyPassword], [data-automation-id=createAccountSubmitButton]")
+
+    def _wait_leave_auth(self, timeout_s: float = 25.0, *, after_create: bool = False) -> tuple[bool, str]:
         deadline = time.time() + timeout_s
         while time.time() < deadline:
             self.page.wait_for_timeout(500)
@@ -868,8 +1098,19 @@ class WorkdayAdapter(Adapter):
             if v:
                 return False, "VERIFY:" + v
             err = self._auth_error()
-            if err:
+            if err and not (after_create and re.search(r"success|has been created|account created", err, re.I)):
                 return False, err
+            if after_create and self._signin_form_only():
+                # Create went through and the tenant shows its Sign In form instead of the application (12 apps
+                # ended "still on the sign-in page", 2026-11): give a late alert a moment, then sign in
+                self.page.wait_for_timeout(1200)
+                v = self._verify_wording()
+                if v:
+                    return False, "VERIFY:" + v
+                err = self._auth_error()
+                if err and not re.search(r"success|has been created|account created", err, re.I):
+                    return False, err
+                return False, self.SIGNIN_AFTER_CREATE
         try:
             snippet = re.sub(r"\s+", " ", self.page.locator("[data-automation-id=signInContent]").first.inner_text())[:240]
         except Exception:  # noqa: BLE001
@@ -891,8 +1132,29 @@ class WorkdayAdapter(Adapter):
             return False, "no sign-in form"
         self.act.fill(self.page.locator("[data-automation-id=email]").first, self.profile.email)
         self.act.fill(self.page.locator("[data-automation-id=password]").first, password)
+        self._tick_signin_terms()
         self._submit_auth("signInSubmitButton")
         return self._wait_leave_auth()
+
+    def _tick_signin_terms(self) -> None:
+        """RTX (2026-11-11): the sign-in form carries a required "I have read and agree to the Terms of Use and the
+        Job Applicant Privacy Notice" box. That is recruiting-data consent, ticked only under
+        policy.consent_data_processing (never a marketing box)."""
+        if not getattr(getattr(self.profile, "policy", None), "consent_data_processing", None):
+            return
+        boxes = self.page.locator("[data-automation-id=signInContent] input[type=checkbox], "
+                                  "form input[type=checkbox][data-automation-id*=Checkbox]")
+        for i in range(min(boxes.count(), 3)):
+            box = boxes.nth(i)
+            try:
+                text = box.evaluate("e => (e.closest('label, div[data-automation-id], form') || e.parentElement).innerText || ''")
+                if not re.search(r"terms|privacy|agree|consent|acknowledg", text, re.I) \
+                        or re.search(r"market|newsletter|promot|text message|\bsms\b|job alert", text, re.I):
+                    continue
+                if not box.is_checked():
+                    self.act.set_checked(box, True)
+            except Exception:  # noqa: BLE001
+                continue
 
     def _create_account(self) -> tuple[bool, str]:
         if not self._on_create_form():
@@ -920,7 +1182,19 @@ class WorkdayAdapter(Adapter):
             except Exception:  # noqa: BLE001
                 self.act.click(cb.first)
         self._submit_auth("createAccountSubmitButton")
-        return self._wait_leave_auth()
+        ok, why = self._wait_leave_auth(after_create=True)
+        if why == self.SIGNIN_AFTER_CREATE:
+            log.info("workday %s: account created, the tenant shows its sign-in form; signing in", self.tenant)
+            ok, why = self._sign_in(password)
+            if not ok and why == "no sign-in form" and not self._visible("[data-automation-id=signInContent]"):
+                return self._wait_leave_auth(8.0)      # the tenant signed in by itself meanwhile
+        return ok, why
+
+    def _own_link(self, url: str) -> bool:
+        """A verification link for this tenant: every Workday mail comes from the same sender, so on 2026-10-27
+        Medtronic's account opened ERCOT's link (sent 8 minutes earlier) and was marked verified."""
+        host = (urllib.parse.urlparse(url).hostname or "").lower()
+        return host.split(".")[0] == self.tenant.lower() or f"/{self.tenant.lower()}/" in url.lower()
 
     def _verify_by_mail(self, started: float) -> tuple[bool, str]:
         from datetime import datetime, timedelta
@@ -938,10 +1212,11 @@ class WorkdayAdapter(Adapter):
                 pass
         m = mail.wait_for(self.cfg, sender=re.compile(r"myworkday|workday|" + re.escape(self.tenant), re.I),
                           subject=re.compile(r"verif|activat|confirm", re.I), since=since,
-                          body_match=lambda x: any(re.search(r"activate|verif|confirm|token", u, re.I) for u in x.links))
+                          body_match=lambda x: any(re.search(r"activate|verif|confirm|token", u, re.I) and self._own_link(u)
+                                                   for u in x.links))
         if m is None:
             return False, "no verification email arrived in time"
-        link = mail.pick_link(m, re.compile(r"/activate/|verif|confirm|token", re.I))
+        link = next((u for u in m.links if re.search(r"/activate/|verif|confirm|token", u, re.I) and self._own_link(u)), None)
         if not link:
             return False, f"verification mail had no usable link ({m.subject[:60]})"
         # Open the link in a second background tab of the same profile, then close it.
@@ -1016,16 +1291,27 @@ class WorkdayAdapter(Adapter):
             (re.compile(r"addressLine2|addressLine_2", re.I), re.compile(r"address line 2", re.I), a.street2, ""),
             (re.compile(r"city", re.I), re.compile(r"^city", re.I), a.city, ""),
             (re.compile(r"postalCode|postal", re.I), re.compile(r"postal code|zip", re.I), a.zip, ""),
-            (re.compile(r"countryRegion|regionSubdivision|--region", re.I), re.compile(r"^(state|province|region)", re.I), [a.state_name, a.state], ""),
+            # regionSubdivision1 is the county on U.S. tenants (Vanguard, 2026-11-11: it got "Florida"); it is only
+            # filled when its label says state/province
+            (re.compile(r"countryRegion|--region$", re.I), re.compile(r"^(state|province|region)", re.I), [a.state_name, a.state], ""),
+            # the county itself, when the label says so and the profile has it (Alcon, 2026-11-13: required)
+            (re.compile(r"(?!)"), re.compile(r"^county(?![a-z])", re.I) if a.county else None,
+             [a.county, f"{a.county} County"] if a.county else None, ""),
             (re.compile(r"address--country$|countryDropdown|^country$", re.I), re.compile(r"^country", re.I), [a.country, country], ""),
-            (re.compile(r"phoneType|deviceType", re.I), re.compile(r"phone (device )?type", re.I), [p.phone_type, "Mobile", "Home"], ""),
+            (re.compile(r"phoneType|deviceType", re.I), re.compile(r"phone (device )?type", re.I), [p.phone_type, "Mobile/iPhone", "Mobile - iPhone", "iPhone", "Mobile/IOS", "Mobile/iOS", "iOS", "Apple", "Mobile", "Personal Mobile", "Pers Mobile", "Mobile Phone", "Personal Cellular", "Cell Phone", "Cellular", "Cell", "Home Cellular", "Home Cell", "Personal Cell", "Home"], ""),   # Nationwide: "Personal Cellular"; HP: "Pers Mobile"; NVIDIA: "Home Cellular" (2026-12-02: "Home" was picked)
             (re.compile(r"countryPhoneCode|phoneCode", re.I), re.compile(r"country phone code", re.I), [f"{a.country} ({p.phone_country_code})", a.country, country, p.phone_country_code], ""),
             (re.compile(r"phoneNumber--phoneNumber|phoneNumber$|--phone$", re.I), re.compile(r"^phone number", re.I), p.phone_digits, ""),
             (re.compile(r"emailAddress|^email$", re.I), re.compile(r"^e-?mail( address)?\*?$", re.I), p.email, ""),
         ]
         skip = re.compile(r"preferredName|extension|middleName|sms|whatsapp|optOut|alternate", re.I)
+        fields = self.fields()
+        # Some tenants (Citi, Intel; 2026-12-01) have no Address Line 2 box, which silently dropped "Apt 1".
+        # Then the apartment goes on line 1, the way USPS writes it.
+        i1, i2 = (next(i for i, r in enumerate(rules) if r[0].pattern.startswith(k)) for k in ("addressLine1", "addressLine2"))
+        if a.street2 and not any(rules[i2][0].search(f["id"]) or rules[i2][1].search(f["label"] or "") for f in fields):
+            rules[i1] = (rules[i1][0], rules[i1][1], f"{a.street} {a.street2}", "line 1 carries line 2 (no line 2 box)")
         seen: set[str] = set()
-        for f in self.fields():
+        for f in fields:
             fid = f["id"]
             if fid in seen or skip.search(fid):
                 continue
@@ -1095,6 +1381,47 @@ class WorkdayAdapter(Adapter):
             last_err = ""
             # "How did you hear": exact names only. A loose "Online" picked the board "Deficiente Online" (HP, 2026-10-05).
             exact = kind in ("prompt", "dropdown") and bool(re.search(r"source", fid, re.I))
+            if kind == "dropdown" and re.search(r"phoneType|deviceType", fid, re.I):
+                # exact names first: a loose "Mobile" picked "Work Mobile" (Federal Reserve, 2026-11-13), which says
+                # the employer issued it
+                for c in cands:
+                    obs, err = self.guarded(self._set, w, c, kind=kind, exact=True)
+                    if not err and obs:
+                        self.record(page_name, None, fid, c, obs, "filled", None)
+                        return
+                # loose names next, but a work type ("Business Mobile Phone", iHeartMedia 2026-12-02; "Mobile Work",
+                # NREL) only when nothing personal matched: the next candidate re-sets the dropdown
+                # his phone is an iPhone (Alex, 2026-12-03): "Mobile/Android" is wrong (State Street). A landline
+                # "Home Phone" (NREL) is only taken when no personal mobile type exists; it still beats a work type.
+                work_hit = home_hit = None
+                for c in cands:
+                    obs, err = self.guarded(self._set, w, c, kind=kind)
+                    if not err and obs:
+                        if re.search(r"android", str(obs), re.I):
+                            continue
+                        if re.search(r"work|business|office", str(obs), re.I):
+                            work_hit = work_hit or (c, obs)
+                            continue
+                        if re.search(r"home phone|landline|^\s*home\s*$", str(obs), re.I):
+                            home_hit = home_hit or (c, obs)
+                            continue
+                        self.record(page_name, None, fid, c, obs, "filled", None)
+                        return
+                if home_hit:
+                    obs, err = self.guarded(self._set, w, home_hit[0], kind=kind, exact=True)
+                    if err or not obs:
+                        obs, err = self.guarded(self._set, w, home_hit[0], kind=kind)
+                    if not err and obs and not re.search(r"work|business|office|android", str(obs), re.I):
+                        self.record(page_name, None, fid, home_hit[0], obs, "filled",
+                                    "no personal mobile type offered; home is his personal number")
+                        return
+                if work_hit:
+                    self.record(page_name, None, fid, work_hit[0], work_hit[1], "failed",
+                                "only a work phone type matched; pick his personal mobile")
+                    return
+                self.record(page_name, None, fid, cands[0], None, "left_for_human" if f.get("required") else "skipped",
+                            "no phone type option matched")
+                return
             for c in cands:
                 obs, err = self.guarded(self._set, w, c, kind=kind, exact=exact)
                 if not err and obs:
@@ -1229,7 +1556,10 @@ class WorkdayAdapter(Adapter):
             for n, c in enumerate(cands):
                 # every candidate but the last must match exactly, so a close match on the first one cannot win over
                 # an exact later one (HP: "Applied Computer Science" for "Computer Science")
-                (obs, err) = self.guarded(self._set, w, c, kind=kind, exact=(kind == "prompt" and n < len(cands) - 1))
+                # a plain "Bachelor" (Baird, 2026-10-27) is taken only as an exact option: a close match would pick
+                # "Bachelor of Arts" (Nationwide, 2026-10-20)
+                exact = (kind == "prompt" and n < len(cands) - 1) or c is _EXACT_BACHELOR
+                (obs, err) = self.guarded(self._set, w, str(c), kind=kind, exact=exact)
                 if not err and obs and (kind != "date" or _date_matches(str(obs), str(c))):
                     self.record("my_experience", None, f"{what}.{field}", c, obs, "filled", None)
                     break
@@ -1245,7 +1575,17 @@ class WorkdayAdapter(Adapter):
             entries = [ExperienceEntry(company=x.company, title=x.title, location=x.location, start=x.start, end=x.end)
                        for x in p.experiences if x.kind != "open_source"]
         # 1. resume (the attachment; "Autofill with Resume" is never used)
-        if self._visible("[data-automation-id=file-upload-successful]"):
+        from ..resume_fix import REPLACED_FLAG
+        flag = self.app.workdir / REPLACED_FLAG
+        if self._visible("[data-automation-id=file-upload-successful]") and flag.exists():
+            # the attached file is an older resume (2026-11-12: rebuilt with readable fonts): delete it, upload anew
+            (obs, err) = self.guarded(self._replace_resume, None)
+            if not err and obs:
+                flag.unlink(missing_ok=True)
+            self.record("my_experience", None, "resume", p.resume_filename, obs,
+                        "filled" if not err and obs else "left_for_human",
+                        err or (None if obs else "replace the attached resume with the rebuilt one"))
+        elif self._visible("[data-automation-id=file-upload-successful]"):
             self.record("my_experience", None, "resume", p.resume_filename, p.resume_filename, "filled", "already uploaded")
         else:
             (obs, err) = self.guarded(self._upload, None)
@@ -1260,9 +1600,10 @@ class WorkdayAdapter(Adapter):
             for n, (prefix, e) in enumerate(zip(prefixes, entries), 1):
                 current = e.end is None
                 self._fill_row(sec, prefix, f"work_experience_{n}", [
-                    ("jobTitle", e.title), ("companyName", e.company), ("location", e.location),
+                    ("jobTitle", workday_safe(e.title)), ("companyName", workday_safe(e.company)),
+                    ("location", workday_safe(e.location)),
                     ("currentlyWorkHere", current), ("startDate", e.start), ("endDate", None if current else e.end),
-                    ("roleDescription", e.short),
+                    ("roleDescription", workday_safe(e.short)),
                 ])
         else:
             self.report.notes.append("no Work Experience section found")
@@ -1279,7 +1620,9 @@ class WorkdayAdapter(Adapter):
                 self._fill_row(sec, prefix, "education", [
                     ("schoolName", [s.name, "Other"]),
                     ("school", [s.name, "Other"]),          # P&G names the prompt `school`, not `schoolName`
-                    ("degree", [s.degree_select, "Bachelor", s.degree_short, "Undergraduate"]),   # Salesforce lists BS / BA / MS
+                    # GM (2026-11-10) spells it "Bachelor Degree": no candidate matched it exactly
+                    ("degree", [s.degree_select, "Bachelor of Science", "B.S.", s.degree_short, "Bachelor Degree", "Bachelors Degree",
+                                "Bachelors", "Bachelor's", "Undergraduate", _EXACT_BACHELOR]),   # Salesforce: BS / BA / MS; Fed: "B.S."; Science before a bare "Bachelor" (Nationwide picked "Bachelor of Arts", 2026-10-20)
                     # HP's taxonomy has no plain "Computer Science": the federal CIP name is the honest equivalent
                     ("fieldOfStudy", [s.major, "Computer and Information Sciences", "Computer and Information Science",
                                       "Computer Science"]),
@@ -1294,7 +1637,14 @@ class WorkdayAdapter(Adapter):
             if removed:
                 self.report.notes.append(f"removed {removed} pre-existing website row(s)")
             urls = [x for x in (p.linkedin, p.github, p.portfolio) if x]
-            prefixes = self._rows_for(sec, len(urls), "website")
+            # Baird (2026-12-02): "You can't add duplicate website URLs" when the same link is also in the Social
+            # Network URLs section, so a URL that section has a box for is left to it
+            soc = self._section(re.compile(r"social", re.I))
+            if soc is not None:
+                for fid, val in (("linkedInAccount", p.linkedin), ("githubAccount", p.github), ("portfolioAccount", p.portfolio)):
+                    if val in urls and soc.locator(f'[data-fkit-id$="--{fid}"]').count():
+                        urls.remove(val)
+            prefixes = self._rows_for(sec, len(urls), "website") if urls else []
             for n, (prefix, u) in enumerate(zip(prefixes, urls), 1):
                 self._fill_row(sec, prefix, f"website_{n}", [("url", u)])
         # 5. social network URLs (plain inputs)
@@ -1373,7 +1723,7 @@ class WorkdayAdapter(Adapter):
                     got = _results()
                     if got and got != before:
                         break
-                hit = next(((i, x) for i, x in got if norm(x) == norm(skill)), None) if got != before else None
+                hit = next(((i, x) for i, x in got if skill_matches(x, skill)), None) if got != before else None
                 if hit:
                     self.act.click(opts.nth(hit[0]))
                     self.page.wait_for_timeout(500)
@@ -1392,8 +1742,8 @@ class WorkdayAdapter(Adapter):
         elif not have_names:
             self.report.notes.append("skills: no resume skill matched the tenant's list")
 
-    PROFICIENCY_PREFERENCE = ["Native or Bilingual", "Native", "Mother Tongue", "Fluent", "Full Professional", "Advanced", "Expert",
-                              "Professional", "Proficient", "Excellent"]
+    PROFICIENCY_PREFERENCE = ["Native or Bilingual", "Native", "Mother Tongue", "Fluent", "Full Professional", "Expert", "Advanced",
+                              "Professional", "Proficient", "Excellent", "High"]   # KLA, 2026-10-20: "1 - Low / 2 - Medium / 3 - High"
 
     def _fill_languages(self, sec: Locator, langs: list[str]) -> None:
         """Fill the Languages rows the tenant already shows (one per profile language, in order): the language
@@ -1486,10 +1836,37 @@ class WorkdayAdapter(Adapter):
             a = packet.answers.get(q.id)
             self.record(page_name, q, q.id, a.value if a else None, None, "skipped", "not shown on this page")
 
+    def _transcript_upload(self, page_name: str, q: Question, w: Locator) -> bool:
+        """A questionnaire file box asking for his (unofficial) transcript gets the cleaned transcript from the
+        profile, as on Greenhouse and Ashby (Caterpillar, 2026-11-11). A questionnaire box asking for the resume
+        again ("Resume Attachment", Ketjen 2026-11-15) gets this role's resume. False = neither, or no file."""
+        label = q.label or ""
+        if re.search(r"transcript", label, re.I):
+            if not self.profile.transcript_path or not Path(self.profile.transcript_path).exists():
+                return False
+            path, what = self.transcript_path(), "transcript"
+        elif re.search(r"\b(resume|résumé|cv|curriculum vitae)\b", label, re.I) and not re.search(r"cover|transcript", label, re.I):
+            path, what = self.resume_path, "resume"
+            if not path or not Path(path).exists():
+                return False
+        else:
+            return False
+        try:
+            got = self.guarded(self._upload, w, path)
+        except Exception as e:  # noqa: BLE001
+            self.record(page_name, q, q.id, Path(path).name, None, "failed", f"{what} upload: {e}"[:200])
+            return True
+        name, err = got
+        self.record(page_name, q, q.id, Path(path).name, name or None,
+                    "filled" if name else "failed", None if name else (err or f"{what} upload not confirmed")[:200])
+        return True
+
     def _question_on_page(self, page_name: str, q: Question, a: Answer | None, w: Locator) -> None:
         if a is None or a.needs_human or a.value in (None, "", []):
             if a is not None and a.source == "skip":
                 self.record(page_name, q, q.id, None, None, "skipped", "optional, nothing to say")
+            elif q.type == "file" and self._transcript_upload(page_name, q, w):
+                pass
             elif q.type == "file":
                 self.record(page_name, q, q.id, None, None, "left_for_human" if q.required else "skipped", "attach this file yourself")
             else:
@@ -1502,7 +1879,8 @@ class WorkdayAdapter(Adapter):
         values = a.value if isinstance(a.value, list) else [a.value]
         want = "; ".join(str(v) for v in values)
         if q.type == "file":
-            self.record(page_name, q, q.id, None, None, "left_for_human", "attach this file yourself")
+            if not self._transcript_upload(page_name, q, w):
+                self.record(page_name, q, q.id, None, None, "left_for_human", "attach this file yourself")
             return
         if q.type == "multiselect" and kind == "prompt":
             (obs, err) = self.guarded(self._set, w, [str(v) for v in values], kind="prompt")
@@ -1552,7 +1930,21 @@ class WorkdayAdapter(Adapter):
             (re.compile(r"veteran", re.I), eeo.veteran),
             (re.compile(r"disab", re.I), eeo.disability),
         ]
-        for f in self.fields():
+        # two passes: a field can appear only after another is answered (Graco, 2026-12-02: the ethnicity
+        # checkboxes rendered after gender was picked, the one scan missed them, and Next stopped on them)
+        seen: set[str] = set()
+        todo: list = list(self.fields()) + [None]
+        i = 0
+        while i < len(todo):
+            f = todo[i]
+            i += 1
+            if f is None:            # end of the first pass: read the page again once
+                self.page.wait_for_timeout(600)
+                todo.extend(x for x in self.fields() if x["id"] not in seen)
+                continue
+            if f["id"] in seen:
+                continue
+            seen.add(f["id"])
             fid, label = f["id"], f["label"] or ""
             w = self._wrapper(fid)
             if w is None:
@@ -1570,6 +1962,11 @@ class WorkdayAdapter(Adapter):
             if kind in ("dropdown", "radio"):
                 (obs, err) = self.guarded(self._set, w, hit, kind=kind, fallback_decline=True)
                 self.record("voluntary_disclosures", None, fid, hit, obs, "filled" if obs and not err else "left_for_human", err)
+            elif kind == "checkbox" and w.locator("input[type=checkbox]").count() > 1:
+                # race as a group of checkboxes (4 apps, 2026-11): tick the matching one by its label; match_option
+                # takes South Asian, else a plain Asian option, never East/Southeast Asian (as the dropdown path)
+                (obs, err) = self.guarded(self._checkbox_choice, w, hit)
+                self.record("voluntary_disclosures", None, fid, hit, obs, "filled" if obs and not err else "left_for_human", err)
             else:
                 self.record("voluntary_disclosures", None, fid, hit, None, "left_for_human", f"unexpected control {kind}")
 
@@ -1586,48 +1983,79 @@ class WorkdayAdapter(Adapter):
             raise LookupError(f"no checkbox matches {wanted!r} among {labels}")
         for i, lab in enumerate(labels):
             if boxes.nth(i).is_checked() != (lab == picked):
-                self.act.set_checked(boxes.nth(i), lab == picked)
+                self._toggle_by_label(boxes.nth(i), lab == picked)
         return picked if boxes.nth(labels.index(picked)).is_checked() else ""
+
+    def _toggle_by_label(self, box: Locator, checked: bool) -> bool:
+        """Click the box's label (a real user click): CC-305's disability boxes ticked with set_checked showed as
+        checked while Workday kept its own state empty, and Next said "Please check one of the boxes below" (9 apps,
+        2026-11). The input itself only when it has no label."""
+        bid = box.get_attribute("id") or ""
+        lab = self.page.locator(f'label[for="{bid}"]') if bid else box.locator("xpath=ancestor::label[1]")
+        self.act.click(lab.first if lab.count() else box)
+        self.page.wait_for_timeout(200)
+        if box.is_checked() != checked:
+            self.act.set_checked(box, checked)
+        return box.is_checked()
 
     def page_self_identify(self) -> None:
         p = self.profile
         want_status = p.eeo.disability
-        for f in self.fields():
-            fid, label = f["id"], f["label"] or ""
-            w = self._wrapper(fid)
-            if w is None:
-                continue
-            kind = self._kind(w)
-            if re.search(r"name", fid + " " + label, re.I) and kind == "text":
-                v = p.eeo.signature_name or p.full_name
-                (obs, err) = self.guarded(self._set, w, v, kind="text")
-                self.record("self_identify", None, fid, v, obs, "filled" if obs and not err else "left_for_human", err)
-            elif re.search(r"date", fid + " " + label, re.I) and kind in ("date", "text"):
-                today = date.today()
-                v = today.strftime("%Y-%m-%d") if kind == "date" else today.strftime("%m/%d/%Y")
-                (obs, err) = self.guarded(self._set, w, v, kind=kind)
-                self.record("self_identify", None, fid, v, obs, "filled" if obs and not err else "left_for_human", err)
-            elif re.search(r"language", label, re.I) or fid == "disabilityForm":
-                # the form's language picker (TEL, 2026-10-01: id "disabilityForm", already "English"): not a question
-                continue
-            elif kind in ("radio", "dropdown") and re.search(r"disab|status", fid + " " + label, re.I):
-                wanted = "I do not want to answer" if want_status == DECLINE else want_status
-                (obs, err) = self.guarded(self._set, w, wanted, kind=kind, fallback_decline=True)
-                self.record("self_identify", None, fid, wanted, obs, "filled" if obs and not err else "left_for_human", err)
-            elif kind == "checkbox" and re.search(r"disab|check one of the boxes", fid + " " + label, re.I) \
-                    and w.locator("input[type=checkbox]").count() > 1:
-                # the status as a group of checkboxes, tick exactly one (TEL). LexisNexis and S&P label the group only
-                # "Please check one of the boxes below:" (2026-10-16), so the label alone does not say disability
-                wanted = "I do not want to answer" if want_status == DECLINE else want_status
-                (obs, err) = self.guarded(self._checkbox_choice, w, wanted)
-                self.record("self_identify", None, fid, wanted, obs, "filled" if obs and not err else "left_for_human", err)
-            elif kind == "checkbox" and re.search(r"terms|agree|acknowledg|accept", fid + " " + label, re.I):
-                (obs, err) = self.guarded(self._checkbox, w, True)
-                self.record("self_identify", None, fid, "checked", "checked" if obs else "", "filled" if obs else "left_for_human", err)
+        done: set[str] = set()
+        # two passes: the status group can render after the name and date (CC-305, 2026-11), and a re-render can
+        # drop a tick; the second pass takes new fields and any status group that holds no tick
+        for _pass in range(2):
+            if _pass:
+                self.page.wait_for_timeout(1200)
+            for f in self.fields():
+                fid = f["id"]
+                if fid in done:
+                    if not (f.get("checkboxes", 0) > 1 and not f.get("checked")):
+                        continue
+                    self.report.fields = [x for x in self.report.fields if not (x.page == "self_identify" and x.name == fid)]
+                done.add(fid)
+                self._self_identify_field(f, want_status)
+
+    def _self_identify_field(self, f: dict[str, Any], want_status: Any) -> None:
+        p = self.profile
+        fid, label = f["id"], f["label"] or ""
+        w = self._wrapper(fid)
+        if w is None:
+            return
+        kind = self._kind(w)
+        if re.search(r"name", fid + " " + label, re.I) and kind == "text":
+            v = p.eeo.signature_name or p.full_name
+            (obs, err) = self.guarded(self._set, w, v, kind="text")
+            self.record("self_identify", None, fid, v, obs, "filled" if obs and not err else "left_for_human", err)
+        elif re.search(r"date", fid + " " + label, re.I) and kind in ("date", "text"):
+            today = date.today()
+            v = today.strftime("%Y-%m-%d") if kind == "date" else today.strftime("%m/%d/%Y")
+            (obs, err) = self.guarded(self._set, w, v, kind=kind)
+            self.record("self_identify", None, fid, v, obs, "filled" if obs and not err else "left_for_human", err)
+        elif re.search(r"language", label, re.I) or fid == "disabilityForm":
+            # the form's language picker (TEL, 2026-10-01: id "disabilityForm", already "English"): not a question
+            return
+        elif kind in ("radio", "dropdown") and re.search(r"disab|status", fid + " " + label, re.I):
+            wanted = "I do not want to answer" if want_status == DECLINE else want_status
+            (obs, err) = self.guarded(self._set, w, wanted, kind=kind, fallback_decline=True)
+            self.record("self_identify", None, fid, wanted, obs, "filled" if obs and not err else "left_for_human", err)
+        elif kind == "checkbox" and re.search(r"disab|check one of the boxes", fid + " " + label, re.I) \
+                and w.locator("input[type=checkbox]").count() > 1:
+            # the status as a group of checkboxes, tick exactly one (TEL). LexisNexis and S&P label the group only
+            # "Please check one of the boxes below:" (2026-10-16), so the label alone does not say disability
+            wanted = "I do not want to answer" if want_status == DECLINE else want_status
+            (obs, err) = self.guarded(self._checkbox_choice, w, wanted)
+            self.record("self_identify", None, fid, wanted, obs, "filled" if obs and not err else "left_for_human", err)
+        elif kind == "checkbox" and re.search(r"terms|agree|acknowledg|accept", fid + " " + label, re.I):
+            (obs, err) = self.guarded(self._checkbox, w, True)
+            self.record("self_identify", None, fid, "checked", "checked" if obs else "", "filled" if obs else "left_for_human", err)
 
     # ---------------------------------------------------------------- flow
 
-    def fill(self, questions: list[Question], packet: AnswerPacket) -> FillReport:
+    def fill(self, questions: list[Question], packet: AnswerPacket, stop_before: set[str] | None = None) -> FillReport:
+        """`stop_before`: page names this run hands over instead of filling (the speed test's split, 2026-12-15:
+        Smart Apply does sign-in, My Information and My Experience, Claude in Chrome the questions onward). Status
+        "handoff", reason = the page it stopped on."""
         page = self.page
         page.wait_for_timeout(1500)
         self._accept_cookies()
@@ -1638,7 +2066,22 @@ class WorkdayAdapter(Adapter):
             name = self.detect_page()
             self._dump(name)
             visited.append(name)
+            if stop_before and name in stop_before:
+                self.report.notes.append(f"handed over at {name}; pages: " + " > ".join(visited))
+                self.report.status, self.report.reason = "handoff", name
+                self.report.pages_completed = self.pages_done
+                self.save_typed()
+                return self.report
+            if name == "closed":
+                self.report.notes.append("the posting is closed: " + (self._posting_closed() or page.url[-60:])[:200])
+                self.report.status, self.report.reason = "needs_human", "posting_closed"
+                return self.report
             if name == "account":
+                if visited.count("account") > 2:
+                    self.report.notes.append("the sign-in page keeps coming back after signing in")
+                    self.report.status, self.report.reason = "needs_human", "login"
+                    return self.report
+                self._open_auth_dialog()
                 ok, why = self.account_step()
                 if not ok:
                     reason = "verification_pending" if why.startswith("verification_pending") else "login"
@@ -1726,6 +2169,24 @@ class WorkdayAdapter(Adapter):
                 return self.report
             # never leave a page with a blocking gap: Next would only show the inline errors
             advanced, errs = self._next(name)
+            if not advanced and name == "my_information" and errs and visited.count("restart") \
+                    and not any(n == "my_information_retry" for n in visited):
+                # after a restart into a saved draft the page renders in parts, and the first read missed the phone and
+                # previous-employee fields (Proofpoint, 2026-12-02 dry run): read and fill the page once more, then Next
+                visited.append("my_information_retry")
+                page.wait_for_timeout(2500)
+                self.report.fields = [f for f in self.report.fields if f.page != "my_information"]
+                self.page_my_information()
+                advanced, errs = self._next(name)
+            if not advanced and name == "my_experience" and any("duplicate website" in e.lower() for e in errs):
+                # Baird (2026-12-02): every GitHub row was refused as a duplicate (the tenant keeps a copy it never
+                # shows); the Websites section is optional, so drop its rows and go on with LinkedIn in Social URLs
+                sec = self._section(re.compile(r"website", re.I))
+                if sec is not None and self._delete_existing_rows(sec):
+                    self.report.fields = [f for f in self.report.fields if not str(f.name).startswith("website_")]
+                    self.report.notes.append("websites dropped: the tenant refused them as duplicates")
+                    page.wait_for_timeout(800)
+                    advanced, errs = self._next(name)
             if not advanced:
                 for e in errs:
                     self.record(name, None, "page", None, None, "left_for_human", e)
@@ -1737,10 +2198,12 @@ class WorkdayAdapter(Adapter):
         self.report.pages_completed = self.pages_done
         self.report.notes.append("pages: " + " > ".join(visited))
         if visited and visited[-1] == "review":
-            # Workday let every page through to Review, so a "required" question that was never shown (a follow-up
-            # of a different answer: TEL's military branch after "No") is not a gap
-            unseen = {f.name for f in self.report.fields if f.status == "skipped" and (f.note or "").startswith("not shown")}
-            packet.unanswered_required = [qid for qid in packet.unanswered_required if qid not in unseen]
+            # Workday validated every page on the way to Review, so a "required" question that was never shown (a
+            # follow-up of a different answer: TEL's military branch after "No") is not a gap, and neither is one on
+            # a page this run never visited (a resumed draft starts later; 10 apps reached Review and were reported
+            # with an empty "left for you:"). Only what this run left for him or failed stays open.
+            open_ids = {f.name for f in self.report.fields if f.status in ("left_for_human", "failed")}
+            packet.unanswered_required = [qid for qid in packet.unanswered_required if qid in open_ids]
         return self.finish(packet)
 
 
@@ -1774,6 +2237,19 @@ def _decline_like(options: list[str]) -> str | None:
 def _now() -> str:
     from ..util import read_json, now_iso
     return now_iso()
+
+
+_BACHELOR_WANTED = re.compile(r"bachelor|^\s*b\.?\s?[sa]\.?\s*$|undergraduate", re.I)
+_OTHER_DEGREE = re.compile(r"^\W*(master|doctor|doctoral|ph\.?\s?d|associate|mba\b|m\.?\s?[sa]\.?\b|high\s*school|"
+                           r"juris|professional|post\s*grad|graduate\b|diploma|certificate)", re.I)
+
+
+def _no_other_degree(labels: list[str], wanted: str) -> list[str]:
+    """For a bachelor's pick, drop options that lead with another degree: a close match on "Bachelor's Degree" chose
+    "Master degree (Old bachelor's degree 4-6 years)" (Bracco, 2026-11-15)."""
+    if not _BACHELOR_WANTED.search(str(wanted)):
+        return labels
+    return [x for x in labels if not _OTHER_DEGREE.match(x)]
 
 
 def _exact_in(labels: list[str], wanted: str) -> str | None:

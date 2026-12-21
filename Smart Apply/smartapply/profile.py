@@ -22,8 +22,9 @@ class Address(BaseModel):
     street2: str = ""
     city: str = ""
     state: str = ""          # two-letter
-    state_name: str = ""     # "Illinois"
+    state_name: str = ""     # "Florida"
     zip: str = ""
+    county: str = ""         # Workday regionSubdivision1 on U.S. tenants (Alcon, 2026-11-13)
     country: str = "United States of America"
     country_code: str = "US"
 
@@ -58,6 +59,8 @@ class WorkAuth(BaseModel):
     # countries of citizenship; answers "are you a citizen or permanent resident of <embargoed list>" when none of
     # them is listed. Empty = those questions are left for Alex.
     citizenship: list[str] = Field(default_factory=list)
+    applied_for_citizenship: str = ""     # "No" (Alex, 2026-11-13); empty = his
+    permanent_resident_since: str = ""    # year he got the green card ("2024", Alex 2026-11-13: "around 2024")
 
 
 class Experience(BaseModel):
@@ -100,6 +103,9 @@ class Defaults(BaseModel):
     employment_types: list[str] = Field(default_factory=lambda: ["Internship", "Full-Time"])   # "type of employment desired"
     # Logistics Alex answered once for every application (2026-10-01). Empty = left for him.
     summer_start: str = ""            # YYYY-MM-DD earliest start for summer roles; co-ops take the posting's earliest
+    spring_start: str = ""            # YYYY-MM-DD start for a Spring-term role (Alex 2026-12-02: spring and fall terms are fine)
+    fall_start: str = ""              # YYYY-MM-DD start for a Fall-term role
+    other_terms_ok: str = ""          # "Yes": spring/fall/winter internships during the school year are OK
     driver_license: str = ""          # "Do you have a valid driver's license?"
     essential_functions: str = ""     # "Can you perform the job's activities with or without accommodation?"
     travel: str = ""                  # willing to travel (and where: anywhere)
@@ -111,6 +117,7 @@ class Defaults(BaseModel):
     offer_deadlines: str = ""         # "Do you have upcoming offer deadlines?"
     current_offers: str = ""          # "Do you currently have any offers?"
     further_education: str = ""       # "pursuing further education right after your current studies?"
+    ml_paper_submitted: str = ""      # "submitted a paper to a conference or journal?" ("No", 2026-11-13)
     # U.S. cities best first, for "which locations would you relocate to" (every U.S. option is ticked) and
     # "which location do you prefer" (the best listed one). Empty = left for him.
     relocation_cities: list[str] = Field(default_factory=list)
@@ -129,7 +136,35 @@ class Attestations(BaseModel):
     non_compete_bound: str | None = None           # bound by non-compete / NDA restricting employment
     other_employment: str | None = None            # will you hold other employment while working here
     owns_intellectual_property: str | None = None  # owns or controls patents, trademarks or copyrights
+    relatives_senior_level: str | None = None      # a relative who is a senior-level person at any company (2026-12-02: No)
+    spouse_or_partner: str | None = None           # has a spouse or domestic partner (2026-12-02: No, so spouse questions are No)
+    currently_employed: str | None = None          # currently employed anywhere (2026-12-02: No; open source is not employment)
     relatives_employers: list[str] = []            # companies where family works (a relatives question there is his)
+
+
+class Policy(BaseModel):
+    """Standing decisions Alex makes once so routine questions stop waiting for him (added 2026-11-10, toward
+    filling and submitting without review). None = not decided: the question is left for him, as before."""
+    # tick "I consent to <company> storing / processing my data (or my demographic answers) for recruiting" boxes
+    # (never marketing, newsletters, texts or sharing with partners: those follow defaults.marketing_consent)
+    consent_data_processing: bool | None = None
+    # tick "I certify that the information I provided is true, accurate and complete"
+    certify_true: bool | None = None
+    # consent to an AI notetaker / recording of interviews (Metaview, 2026-11-13: Yes)
+    interview_recording_consent: bool | None = None
+    # "do you have experience with X?" is Yes, described from his closest real work, never invented (2026-11-13)
+    experience_questions_yes: bool | None = None
+    # knock-out questions (sponsorship, citizenship, start date, on-site, relocation, ...) that no rule answered go to
+    # the answer writer, which may answer only by quoting a stated profile fact; anything else stays his
+    knockouts_from_profile: bool | None = None
+    # "have you applied to <company> before?" is No when neither Smart Apply nor the pipeline has an application
+    # to that company marked applied, and stays his when one exists
+    previously_applied_from_records: bool | None = None
+    # "Electronic signature" / "type your full name to sign" boxes get his legal name (and a signature date today)
+    e_signature: bool | None = None
+    # an employer's own "Yes, I agree" to its terms and conditions, including its applicant arbitration agreement
+    # (Alex, 2026-12-15, T-Mobile: "Tick it automatically"); never an NDA, non-compete or someone else's terms
+    agree_terms_arbitration: bool | None = None
 
 
 class Profile(BaseModel):
@@ -137,8 +172,8 @@ class Profile(BaseModel):
     last_name: str = "Doe"
     preferred_name: str = ""
     email: str = "alex@example.com"
-    phone: str = "+1-555-010-0142"
-    phone_digits: str = "5550100142"
+    phone: str = "+1-407-555-0142"
+    phone_digits: str = "4075550142"
     phone_country_code: str = "+1"
     phone_type: str = "Mobile"
     linkedin: str = "https://www.linkedin.com/in/alex-doe/"
@@ -153,11 +188,13 @@ class Profile(BaseModel):
     eeo: EEO = Field(default_factory=EEO)
     defaults: Defaults = Field(default_factory=Defaults)
     attestations: Attestations = Field(default_factory=Attestations)
+    policy: Policy = Field(default_factory=Policy)
     resume_filename: str = "Alex_Doe_Resume.pdf"
+    name_pronunciation: str = ""           # how to say his name, in the profile owner's own spelling
     native_name: str = ""                  # legal name in native script; the English name when that is the answer
     transcript_path: str = ""              # absolute path of the cleaned unofficial transcript PDF (uploaded when asked)
     never_claim: list[str] = Field(default_factory=lambda: [
-        "U.S. citizen", "security clearance", "fluent French", "Present at Acme Labs"])
+        "U.S. citizen", "security clearance", "fluent Japanese", "Present at Acme Labs"])
 
     @property
     def full_name(self) -> str:
@@ -183,9 +220,9 @@ _DEFAULT_EXPERIENCES = [
                location="College Town, IL", start="2025-01", end="2025-05", kind="research"),
     Experience(company="State University, Vision Lab", title="Undergraduate Research Assistant",
                location="College Town, IL", start="2025-01", end="2025-05", kind="research"),
-    Experience(company="OpenProjectA (Example Foundation)", title="Open Source Contributor", location="Remote", start="2025-02", end=None,
+    Experience(company="PyTorch (Meta AI)", title="Open Source Contributor", location="Remote", start="2025-02", end=None,
                kind="open_source"),
-    Experience(company="OpenProjectB (Example Foundation)", title="Open Source Contributor", location="Remote", start="2026-05", end=None,
+    Experience(company="Triton (OpenAI)", title="Open Source Contributor", location="Remote", start="2026-05", end=None,
                kind="open_source"),
 ]
 

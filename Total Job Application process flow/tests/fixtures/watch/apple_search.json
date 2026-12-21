@@ -1,0 +1,88 @@
+{
+ "res": {
+  "searchResults": [
+   {
+    "id": "200692312-0157",
+    "jobSummary": "Imagine what you could do here. At Apple, new ideas have a way of becoming extraordinary products, services, and customer experiences very quickly. Bring passion and dedication to your job and there's",
+    "locations": [
+     {
+      "postLocationId": "postLocation-AST",
+      "city": "",
+      "stateProvince": "",
+      "countryName": "United States of America",
+      "metro": "",
+      "region": "",
+      "name": "Austin",
+      "countryID": "iso-country-USA",
+      "level": 5
+     }
+    ],
+    "positionId": "200692312",
+    "postingDate": "Dec 15, 2026",
+    "postingTitle": "Senior Program Manager, WW Supply Demand Planning BPR",
+    "localeInfo": {
+     "languageCode": "en_US",
+     "dateFormat": "MMM D, YYYY",
+     "defaultLocaleCode": "en-us"
+    },
+    "postDateInGMT": "2026-12-15T15:23:21.045Z",
+    "transformedPostingTitle": "senior-program-manager-ww-supply-demand-planning-bpr",
+    "reqId": "200692312-0157",
+    "managedPipelineRole": false,
+    "standardWeeklyHours": 40,
+    "team": {
+     "teamName": "Operations and Supply Chain",
+     "teamID": "teamsAndSubTeams-OPMFG",
+     "teamCode": "OPMFG"
+    },
+    "type": "REQ",
+    "homeOffice": false,
+    "jobPositionId": "REQ-200692312",
+    "isMultiLocation": true,
+    "postExternal": true
+   },
+   {
+    "id": "200692312-3956",
+    "jobSummary": "Imagine what you could do here. At Apple, new ideas have a way of becoming extraordinary products, services, and customer experiences very quickly. Bring passion and dedication to your job and there's",
+    "locations": [
+     {
+      "postLocationId": "postLocation-SVL",
+      "city": "",
+      "stateProvince": "",
+      "countryName": "United States of America",
+      "metro": "",
+      "region": "",
+      "name": "Sunnyvale",
+      "countryID": "iso-country-USA",
+      "level": 5
+     }
+    ],
+    "positionId": "200692312",
+    "postingDate": "Dec 15, 2026",
+    "postingTitle": "Senior Program Manager, WW Supply Demand Planning BPR",
+    "localeInfo": {
+     "languageCode": "en_US",
+     "dateFormat": "MMM D, YYYY",
+     "defaultLocaleCode": "en-us"
+    },
+    "postDateInGMT": "2026-12-15T15:23:21.045Z",
+    "transformedPostingTitle": "senior-program-manager-ww-supply-demand-planning-bpr",
+    "reqId": "200692312-3956",
+    "managedPipelineRole": false,
+    "standardWeeklyHours": 40,
+    "team": {
+     "teamName": "Operations and Supply Chain",
+     "teamID": "teamsAndSubTeams-OPMFG",
+     "teamCode": "OPMFG"
+    },
+    "type": "REQ",
+    "homeOffice": false,
+    "jobPositionId": "REQ-200692312",
+    "isMultiLocation": true,
+    "postExternal": true
+   }
+  ],
+  "totalRecords": 2,
+  "talentLimitDetails": {}
+ }
+}

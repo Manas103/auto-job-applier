@@ -61,17 +61,22 @@ class LeverAdapter(Adapter):
     def _location(self, wanted: str) -> str:
         inp = self.page.locator("#location-input")
         # Lever's widget listens for key events, so the text is typed, never set (and never followed by Enter).
-        self.act.fill(inp, wanted, slow=True)
         results = self.page.locator(".dropdown-results > *")
-        deadline = time.time() + 5.0
         labels: list[str] = []
-        while time.time() < deadline:
-            self.page.wait_for_timeout(300)
-            try:
-                labels = [results.nth(i).inner_text().strip() for i in range(min(results.count(), 20))]
-            except Exception:  # noqa: BLE001
-                labels = []
-            labels = [x for x in labels if x]
+        # the suggestion service is sometimes slow or silent on the first query (Hermeus, 2026-11-13: "Springfield,
+        # Florida" got nothing in 5 s): retype just the city and wait longer
+        for typed, wait_s in ((wanted, 5.0), (wanted.split(",")[0].strip(), 9.0)):
+            self.act.fill(inp, typed, slow=True)
+            deadline = time.time() + wait_s
+            while time.time() < deadline:
+                self.page.wait_for_timeout(300)
+                try:
+                    labels = [results.nth(i).inner_text().strip() for i in range(min(results.count(), 20))]
+                except Exception:  # noqa: BLE001
+                    labels = []
+                labels = [x for x in labels if x]
+                if labels:
+                    break
             if labels:
                 break
         picked = match_option(labels, wanted) if labels else None
@@ -151,11 +156,13 @@ class LeverAdapter(Adapter):
             if a is None or a.needs_human or a.value in (None, "", []):
                 if q.type == "file":
                     self.record("application", q, q.id, None, None, "left_for_human", "attach this file yourself")
-                elif a is not None and a.source == "skip":
-                    self.record("application", q, q.id, None, None, "skipped", "optional, nothing to say")
                 else:
-                    self.record("application", q, q.id, None, None, "left_for_human" if q.required else "skipped",
-                                (a.needs_human if a else "no answer"))
+                    stale = " (cleared what an earlier fill typed)" if self.clear_stale_text(q, self._by_name(q.id)) else ""
+                    if a is not None and a.source == "skip":
+                        self.record("application", q, q.id, None, None, "skipped", "optional, nothing to say" + stale)
+                    else:
+                        self.record("application", q, q.id, None, None, "left_for_human" if q.required else "skipped",
+                                    (a.needs_human if a else "no answer") + stale)
                 continue
             self._fill_one(q, a)
         return self.finish(packet)

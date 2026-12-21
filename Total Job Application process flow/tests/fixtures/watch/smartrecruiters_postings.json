@@ -1,0 +1,158 @@
+{
+ "offset": 0,
+ "limit": 100,
+ "totalFound": 3,
+ "content": [
+  {
+   "id": "744000166069249",
+   "name": "Information Security Engineering Intern (Detection & Response), Summer 2027",
+   "uuid": "6662d78e-5423-4c62-956b-f6aac5502c2a",
+   "jobAdId": "6310f98a-e5e2-4d64-b104-4ee0289d78e3",
+   "defaultJobAd": true,
+   "refNumber": "REF26589H",
+   "company": {
+    "identifier": "LinkedIn3",
+    "name": "LinkedIn"
+   },
+   "releasedDate": "2026-12-08T21:25:38.982Z",
+   "location": {
+    "city": "Sunnyvale",
+    "region": "CA",
+    "country": "us",
+    "address": "1000 W. Maude Ave",
+    "postalCode": "94085",
+    "remote": false,
+    "hybrid": true,
+    "latitude": "37.36883",
+    "longitude": "-122.0363496",
+    "fullLocation": "Sunnyvale, CA, United States"
+   },
+   "industry": {
+    "id": "internet",
+    "label": "Internet"
+   },
+   "department": {
+    "id": "1713675",
+    "label": "Engineering"
+   },
+   "function": {
+    "id": "engineering",
+    "label": "Engineering"
+   },
+   "typeOfEmployment": {
+    "id": "permanent",
+    "label": "Full-time"
+   },
+   "experienceLevel": {
+    "id": "internship",
+    "label": "Internship"
+   },
+   "visibility": "PUBLIC",
+   "ref": "https://api.smartrecruiters.com/v1/companies/LinkedIn3/postings/744000166069249",
+   "language": {
+    "code": "en",
+    "label": "English",
+    "labelNative": "English (US)"
+   }
+  },
+  {
+   "id": "744000162628808",
+   "name": "AI/ML Engineer Intern, Master's - Summer 2027 (Mountain View, CA) ",
+   "uuid": "fc815a14-95d5-489a-88fd-eafe317917ef",
+   "jobAdId": "cab4a7e2-cbe9-4e80-8cb8-35c2ca99e0fe",
+   "defaultJobAd": true,
+   "refNumber": "REF26510Z",
+   "company": {
+    "identifier": "LinkedIn3",
+    "name": "LinkedIn"
+   },
+   "releasedDate": "2026-11-20T01:09:28.686Z",
+   "location": {
+    "city": "Mountain View",
+    "region": "CA",
+    "country": "us",
+    "remote": false,
+    "hybrid": true,
+    "latitude": "37.3900264",
+    "longitude": "-122.0812304",
+    "fullLocation": "Mountain View, CA, United States"
+   },
+   "industry": {
+    "id": "internet",
+    "label": "Internet"
+   },
+   "department": {
+    "id": "1713675",
+    "label": "Engineering"
+   },
+   "function": {
+    "id": "engineering",
+    "label": "Engineering"
+   },
+   "typeOfEmployment": {
+    "id": "permanent",
+    "label": "Full-time"
+   },
+   "experienceLevel": {
+    "id": "internship",
+    "label": "Internship"
+   },
+   "visibility": "PUBLIC",
+   "ref": "https://api.smartrecruiters.com/v1/companies/LinkedIn3/postings/744000162628808",
+   "language": {
+    "code": "en",
+    "label": "English",
+    "labelNative": "English (US)"
+   }
+  },
+  {
+   "id": "744000166587079",
+   "name": "SMB Account Executive, Talent Solutions",
+   "uuid": "d2f575b3-c449-4fe3-9626-00c9866f339d",
+   "jobAdId": "ab972dc2-e069-4582-bee1-ac85a6e06531",
+   "defaultJobAd": true,
+   "refNumber": "REQ26084",
+   "company": {
+    "identifier": "LinkedIn3",
+    "name": "LinkedIn"
+   },
+   "releasedDate": "2026-12-11T06:44:02.464Z",
+   "location": {
+    "city": "Gurgaon",
+    "region": "HR",
+    "country": "in",
+    "remote": false,
+    "hybrid": true,
+    "fullLocation": "Gurgaon, HR, India"
+   },
+   "industry": {
+    "id": "internet",
+    "label": "Internet"
+   },
+   "department": {
+    "id": "12235485",
+    "label": "GBO"
+   },
+   "function": {
+    "id": "sales",
+    "label": "Sales"
+   },
+   "typeOfEmployment": {
+    "id": "permanent",
+    "label": "Full-time"
+   },
+   "experienceLevel": {
+    "id": "entry_level",
+    "label": "Entry Level"
+   },
+   "visibility": "PUBLIC",
+   "ref": "https://api.smartrecruiters.com/v1/companies/LinkedIn3/postings/744000166587079",
+   "language": {
+    "code": "en",
+    "label": "English",
+    "labelNative": "English (US)"
+   },
+   "unpublishOn": "2026-12-20T18:30:00.000Z"
+  }
+ ]
+}

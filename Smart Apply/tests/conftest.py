@@ -34,6 +34,17 @@ def _no_network(monkeypatch, request):
     monkeypatch.setattr(urllib.request, "urlopen", guarded)
 
 
+@pytest.fixture(autouse=True)
+def _no_real_pause(monkeypatch, tmp_path_factory, request):
+    """The real Auto Job Applier/PAUSE file (applying paused) must not decide test outcomes (2026-12-15: four
+    test_trust tests failed only because it existed). Tests that want a pause create this temp file."""
+    from smartapply import submit
+    monkeypatch.setattr(submit, "PAUSE_FILE", tmp_path_factory.mktemp("pause") / "PAUSE")
+    if request.module.__name__.rsplit(".", 1)[-1] != "test_health":
+        from smartapply import health      # the real data/health.json must not decide test outcomes either
+        monkeypatch.setattr(health, "auth_down", lambda cfg: False)
+
+
 @pytest.fixture
 def tmp_project(tmp_path: Path) -> Path:
     (tmp_path / "data").mkdir()
@@ -66,7 +77,7 @@ def make_pipeline(root: Path, jobs: list[dict]) -> Path:
     (root / "playbooks").mkdir(exist_ok=True)
     (root / "playbooks" / "ASSETS.md").write_text(
         "# ASSETS\n\n| Field | Value |\n|---|---|\n| Name | Alex Doe |\n| Email | alex@example.com |\n"
-        "| Phone | +1-555-010-0142 |\n| LinkedIn | linkedin.com/in/alex-doe |\n"
+        "| Phone | +1-407-555-0142 |\n| LinkedIn | linkedin.com/in/alex-doe |\n"
         "| Degree | Bachelor of Science in Computer Science, GPA 3.70, Aug. 2024 to May 2028 |\n", encoding="utf-8")
     dbp = root / "data" / "pipeline.sqlite3"
     c = sqlite3.connect(dbp)
@@ -204,3 +215,31 @@ def chrome(tmp_path_factory):
             pass
     time.sleep(1.0)
     shutil.rmtree(prof, ignore_errors=True)
+
+
+# ---- public copy: tests that replay real cases need your own profile.yaml (git-ignored); without one they skip.
+from pathlib import Path as _Path
+_OWN_PROFILE = _Path(__file__).resolve().parents[1] / "profile.yaml"
+
+
+def pytest_collection_modifyitems(config, items):
+    if _OWN_PROFILE.exists():
+        return
+    for item in items:
+        if item.fspath.basename == "test_real_cases.py":
+            item.add_marker(pytest.mark.skip(reason="needs your own profile.yaml"))
+
+
+@pytest.fixture(autouse=True)
+def _skip_without_own_profile(monkeypatch):
+    from smartapply import profile as _pm
+    real = _pm.load_profile
+
+    def load(path):
+        try:
+            return real(path)
+        except FileNotFoundError:
+            if str(path).endswith("profile.yaml"):
+                pytest.skip("needs your own profile.yaml")
+            raise
+    monkeypatch.setattr(_pm, "load_profile", load)

@@ -421,7 +421,7 @@ def test_stage_model_config_validation(tmp_project):
 def test_repo_config_builder_uses_sonnet():
     from pipeline.config import load_config
     root = Path(__file__).resolve().parents[1]
-    real = load_config(root / "config.json" if (root / "config.json").exists() else root / "config.example.json", project_root=root)
+    real = load_config(root / "config.json", project_root=root)
     assert real.stages.builder.model == "claude-sonnet-5"
     assert real.stages.reconcile.model == "claude-sonnet-5"
     # RUBRIC 1.3.0: ideamaker and critic back on Opus after the blind quality test.

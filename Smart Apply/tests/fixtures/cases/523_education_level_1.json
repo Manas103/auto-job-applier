@@ -1,0 +1,27 @@
+{
+ "app_id": 523,
+ "company": "AT&T",
+ "why": "must not break: completed or currently pursuing = Bachelor's",
+ "question": {
+  "id": "secondaryQuestionnaire--7ea9724f1f631001a1f7935746a40000",
+  "label": "What is your highest level of education, either completed or currently pursuing?",
+  "type": "select",
+  "required": true,
+  "options": [
+   "High School Diploma or GED",
+   "Associate Degree (AA, AS, etc.)",
+   "Bachelor’s Degree (BA, BS, etc.)",
+   "Master’s Degree (MA, MS, MBA, etc.)",
+   "Doctoral Degree (PhD, EdD, etc.)",
+   "Professional Degree (MD, JD, DDS, etc.)"
+  ],
+  "section": "questions"
+ },
+ "job": {
+  "title": "Cybersecurity Intern",
+  "company": "AT&T",
+  "locations": "[\"Middletown, NJ\", \"Dallas, TX\", \"Charlotte, NC\"]",
+  "date_posted": "2026-11-30"
+ },
+ "expect": "Bachelor’s Degree (BA, BS, etc.)"
+}
